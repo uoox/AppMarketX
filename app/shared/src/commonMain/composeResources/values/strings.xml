@@ -387,7 +387,7 @@
     <string name="installed_apps_summary">Browse, open, or uninstall installed apps</string>
     <string name="installed_apps_search_hint">Search app name or package</string>
     <string name="installed_apps_empty">No matching apps</string>
-    <string name="installed_apps_count">%d apps</string>
+    <string name="installed_apps_count">%1$d apps</string>
     <string name="copy_package_name">Copy package name</string>
     <string name="package_name_copied">Package name copied</string>
     <string name="uninstall">Uninstall</string>

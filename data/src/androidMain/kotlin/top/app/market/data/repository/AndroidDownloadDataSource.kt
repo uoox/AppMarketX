@@ -730,14 +730,18 @@ internal class AndroidDownloadDataSource(
         }.getOrDefault(emptyMap())
         records.forEach { original ->
             val installedVersion = installed[original.request.packageName]
-            if (original.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION) &&
+            val selfUpgraded = original.request.packageName == packages.selfPackageName &&
+                original.installAfterDownload &&
+                original.phase != DownloadPhase.DOWNLOADED
+            if ((original.phase in PendingResultPhases || selfUpgraded) &&
                 original.request.versionCode > 0L &&
                 installedVersion != null && installedVersion >= original.request.versionCode
             ) {
-                if (original.externalInstallerPackage != null && !original.request.saveToDownloads) {
+                if (!original.request.saveToDownloads) {
                     original.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }
                 }
                 tasks.remove(original.id)
+                staging.clear(original.id)
                 return@forEach
             }
             var record = if (original.phase in setOf(DownloadPhase.QUEUED, DownloadPhase.DOWNLOADING)) {
