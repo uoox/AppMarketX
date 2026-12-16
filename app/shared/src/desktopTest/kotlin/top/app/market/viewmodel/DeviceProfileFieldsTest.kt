@@ -13,15 +13,15 @@ class DeviceProfileFieldsTest {
         val fields = DeviceProfileViewModel.fieldsFor(AppSource.OPPO)
 
         listOf(
-            "la", "lo", "cpuArchitecture", "densityDpi", "densityScaleFactor",
+            "la", "lo", "densityDpi", "densityScaleFactor",
             "miuiBigVersionCode", "miuiBigVersionName", "osBigVersionCode", "marketVersion",
             "pageConfigVersion", "webResVersion", "hybridFrameworkVersion", "hasGMSCore",
             "supportedIslandVersion",
         ).forEach { assertFalse(it in fields, "$it must not be shown for OPPO") }
         assertEquals(
             listOf(
-                "co", "device", "model", "os", "osV2", "androidVersion", "sdk", "resolution",
-                "osBigVersionName", "buildId", "instanceId",
+                "co", "cpuArchitecture", "device", "model", "os", "osV2", "androidVersion", "sdk",
+                "resolution", "osBigVersionName", "buildId", "instanceId",
             ),
             fields,
         )

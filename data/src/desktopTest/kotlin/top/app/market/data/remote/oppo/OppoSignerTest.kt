@@ -86,6 +86,33 @@ class OppoSignerTest {
         assertEquals(custom.locale, headers["locale"])
     }
 
+    @Test
+    fun cpuHeadersProvideSinglePrimaryArchAndFullAbiList() {
+        val single64 = OppoSigner.headers(
+            "GET",
+            "https://example.com/detail",
+            profile("3f70e9e4-a1df-4b75-9914-8e6d59856069").copy(cpuArchitecture = "arm64-v8a"),
+        ).values
+        assertEquals("arm64-v8a", single64["cpu-arch"])
+        assertEquals("arm64-v8a,armeabi-v7a,armeabi", single64["cpu-abilist"])
+
+        val multi64 = OppoSigner.headers(
+            "GET",
+            "https://example.com/detail",
+            profile("3f70e9e4-a1df-4b75-9914-8e6d59856069").copy(cpuArchitecture = "arm64-v8a,armeabi-v7a,armeabi"),
+        ).values
+        assertEquals("arm64-v8a", multi64["cpu-arch"])
+        assertEquals("arm64-v8a,armeabi-v7a,armeabi", multi64["cpu-abilist"])
+
+        val legacy32 = OppoSigner.headers(
+            "GET",
+            "https://example.com/detail",
+            profile("3f70e9e4-a1df-4b75-9914-8e6d59856069").copy(cpuArchitecture = "armeabi-v7a,armeabi"),
+        ).values
+        assertEquals("armeabi-v7a", legacy32["cpu-arch"])
+        assertEquals("armeabi-v7a,armeabi", legacy32["cpu-abilist"])
+    }
+
     private fun profile(instanceId: String) = MarketProfile(
         co = "MO", la = "zh", lo = "MO", cpuArchitecture = "arm64-v8a",
         device = "RMX5062", model = "RMX5062", os = "16.0.8.301", osV2 = "V16.1.0",

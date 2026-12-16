@@ -51,6 +51,7 @@ internal object OppoSigner {
         // final digest. This is the exact native flow; no captured request token is involved.
         val sgInput = (encodedPathQuery + Accept + method.lowercase() + openId + timestamp).lowercase()
         val sg = secondarySign(sgInput, sign)
+        val (cpuArch, cpuAbiList) = cpuHeaders(profile.cpuArchitecture)
         val values = linkedMapOf(
             "Accept" to Accept,
             "Content-Type" to Accept,
@@ -62,6 +63,8 @@ internal object OppoSigner {
             "appversion" to CLIENT_VERSION_NAME,
             "pkg-ver" to HEYTAP_PACKAGE_VERSION,
             "romver" to HEYTAP_PACKAGE_VERSION,
+            "cpu-arch" to cpuArch,
+            "cpu-abilist" to cpuAbiList,
             "t" to timestamp.toString(),
             "sign" to sign,
             "sg" to sg,
@@ -156,6 +159,20 @@ internal object OppoSigner {
             sha1(secondWithLength.encodeToByteArray())
         }
         return hex(digest)
+    }
+
+    internal fun cpuHeaders(cpuArchitecture: String): Pair<String, String> {
+        val abis = cpuArchitecture.split(',')
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .ifEmpty { listOf("arm64-v8a", "armeabi-v7a", "armeabi") }
+        val primary = abis.first()
+        val abiList = if (primary == "arm64-v8a" && abis.size == 1) {
+            "arm64-v8a,armeabi-v7a,armeabi"
+        } else {
+            abis.joinToString(",")
+        }
+        return primary to abiList
     }
 
     /** java.net.URLEncoder.encode(value, "UTF-8") as used by OcsTool. */

@@ -223,6 +223,7 @@ class DeviceProfileViewModel(
         // request values are shown separately by DeviceProfileScreen.
         val OPPO_FIELDS = listOf(
             "co",
+            "cpuArchitecture",
             "device",
             "model",
             "os",

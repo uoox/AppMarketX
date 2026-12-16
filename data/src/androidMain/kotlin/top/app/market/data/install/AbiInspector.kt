@@ -14,7 +14,10 @@ internal data class AbiInspection(
 )
 
 internal object AbiInspector {
-    fun resolveAbiOverride(request: InstallRequest, staged: List<File?>): String? {
+    fun resolveAbiOverride(request: InstallRequest, staged: List<File?>): String? =
+        inspectRequest(request, staged).overrideAbi
+
+    fun inspectRequest(request: InstallRequest, staged: List<File?>): AbiInspection {
         val files = request.artifacts.mapIndexedNotNull { index, artifact ->
             staged.getOrNull(index)?.takeIf(File::isFile)
                 ?: (artifact.source as? InstallSource.Local)
@@ -25,7 +28,18 @@ internal object AbiInspector {
                     ?.let(::File)
                     ?.takeIf(File::isFile)
         }
-        return inspect(files).overrideAbi
+        return inspect(files)
+    }
+
+    fun is32BitDowngrade(
+        supported64BitAbis: Set<String>,
+        installedPrimaryAbi: String?,
+        packageAbis: Set<String>,
+    ): Boolean {
+        if (supported64BitAbis.isEmpty()) return false
+        if (installedPrimaryAbi == null || installedPrimaryAbi !in supported64BitAbis) return false
+        if (packageAbis.isEmpty()) return false
+        return packageAbis.none { it in supported64BitAbis }
     }
 
     fun inspect(apkFiles: List<File>): AbiInspection {
@@ -66,7 +80,7 @@ internal object AbiInspector {
                     addAll(libsByAbi["armeabi-v7a"].orEmpty())
                     addAll(libsByAbi["armeabi"].orEmpty())
                 }
-                if (libs32.isNotEmpty() && libs64.containsAll(libs32)) primary64 else null
+                if (libs32.isEmpty() || libs64.containsAll(libs32)) primary64 else null
             }
 
             libsByAbi.keys.any { it in supported } -> null

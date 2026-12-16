@@ -498,8 +498,8 @@ internal class OppoApi(
         const val OPPO_BASE_FILE_TYPE = 0
         val DOWNLOAD_HEADERS = setOf(
             "User-Agent", "Accept", "oak", "id", "ocs", "appid", "appversion",
-            "pkg-ver", "romver", "t", "sign", "sg", "user-region", "system-locale",
-            "supported-locales", "locale",
+            "pkg-ver", "romver", "cpu-arch", "cpu-abilist", "t", "sign", "sg",
+            "user-region", "system-locale", "supported-locales", "locale",
         )
         val CDN_DOWNLOAD_HEADERS = setOf("User-Agent")
     }

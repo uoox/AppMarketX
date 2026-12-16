@@ -2,6 +2,7 @@ package top.app.market.data.install
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -15,6 +16,7 @@ import top.app.market.data.install.platform.InstallStatusIntentFactory
 import top.app.market.data.install.storage.MediaStorePackageStore
 import top.app.market.data.platform.debugLog
 import top.app.market.domain.model.install.InstallEvent
+import top.app.market.domain.model.install.InstallFailureCode
 import top.app.market.domain.model.install.InstallOptions
 import top.app.market.domain.model.install.InstallRequest
 import top.app.market.domain.model.install.InstallSource
@@ -100,6 +102,19 @@ internal class AndroidInstallRepositoryImpl(
                 }
             }
 
+            val abiInspection = AbiInspector.inspectRequest(request, staged)
+            if (options.smartAbiOverride) {
+                val supported64 = Build.SUPPORTED_64_BIT_ABIS.toSet()
+                val installedAbi = resolveInstalledPrimaryAbi(request.packageName)
+                if (AbiInspector.is32BitDowngrade(supported64, installedAbi, abiInspection.abis)) {
+                    stagingDownloader.clear(request.id)
+                    throw InstallPipelineException(
+                        InstallFailureCode.INTEGRITY,
+                        "已拦截 32 位架构降级：当前已安装 64 位版本（$installedAbi），新包仅含 ${abiInspection.summary} 原生库",
+                    )
+                }
+            }
+
             sessionWriteSlots.acquire()
             var sessionSlotHeld = true
             try {
@@ -158,7 +173,7 @@ internal class AndroidInstallRepositoryImpl(
                 }?.let { packageStore.createPending(it) }
 
                 val abiOverride = if ((mode == InstallerMode.ROOT || mode == InstallerMode.SHIZUKU) && options.smartAbiOverride) {
-                    AbiInspector.resolveAbiOverride(request, staged)
+                    abiInspection.overrideAbi
                 } else {
                     null
                 }
@@ -246,6 +261,25 @@ internal class AndroidInstallRepositoryImpl(
                 runCatching { context.packageManager.packageInstaller.abandonSession(id) }
                     .onSuccess { debugLog("Installer") { "Abandoned orphaned session $id" } }
             }
+    }
+
+    private fun resolveInstalledPrimaryAbi(packageName: String): String? {
+        val appInfo = runCatching {
+            context.packageManager.getApplicationInfo(packageName, 0)
+        }.getOrNull() ?: return null
+        val reflected = runCatching {
+            ApplicationInfo::class.java.getDeclaredField("primaryCpuAbi")
+                .apply { isAccessible = true }
+                .get(appInfo) as? String
+        }.getOrNull()?.takeIf(String::isNotBlank)
+        if (reflected != null) return reflected
+        return when (appInfo.nativeLibraryDir?.let(::File)?.name) {
+            "arm64" -> Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "arm64-v8a"
+            "arm" -> "armeabi-v7a"
+            "x86_64" -> "x86_64"
+            "x86" -> "x86"
+            else -> null
+        }
     }
 
     private fun progressMarker(completed: Long, total: Long): Long =
