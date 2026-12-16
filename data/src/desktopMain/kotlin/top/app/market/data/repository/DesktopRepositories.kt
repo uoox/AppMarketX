@@ -11,6 +11,7 @@ import top.app.market.domain.repository.InstalledPackagesRepository
 import top.app.market.domain.repository.InstallerDiscoveryRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
 import top.app.market.domain.repository.PackageRepository
+import top.app.market.domain.repository.PackageToolsRepository
 import top.app.market.domain.repository.SavedPackageRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -61,6 +62,8 @@ class DesktopInstallerPreferencesRepositoryImpl : InstallerPreferencesRepository
     override suspend fun attributionCustomPackage(): String = ""
     override suspend fun setAttributionCustomPackage(packageName: String) {}
 }
+
+class DesktopPackageToolsRepositoryImpl : PackageToolsRepository
 
 class DesktopInstallerDiscoveryRepositoryImpl : InstallerDiscoveryRepository {
     override suspend fun listCandidates(): List<InstallerCandidate> = emptyList()

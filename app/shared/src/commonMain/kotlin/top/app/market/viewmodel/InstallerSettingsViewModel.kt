@@ -3,12 +3,15 @@ package top.app.market.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import top.app.market.domain.model.install.InstallOptions
+import top.app.market.domain.model.installer.DexoptMode
 import top.app.market.domain.model.installer.InstallerAttributionMode
 import top.app.market.domain.model.installer.InstallerCandidate
 import top.app.market.domain.model.installer.InstallerFallbackMode
 import top.app.market.domain.model.installer.InstallerMode
 import top.app.market.domain.repository.InstallerDiscoveryRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
+import top.app.market.domain.repository.PackageToolsRepository
 import top.app.market.platform.UiPlatform
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +46,16 @@ data class InstallerSettingsUiState(
     val attributionMode: InstallerAttributionMode = InstallerAttributionMode.AUTO_BY_SOURCE,
     val attributionCustomPackage: String = "",
     val showCustomAttributionDialog: Boolean = false,
+    val toolsSupported: Boolean = false,
+    val rootStatus: Boolean? = null,
+    val checkingRoot: Boolean = false,
+    val externalSilentInstall: Boolean = true,
+    val externalConfirmOnMismatch: Boolean = true,
+    val autoApproveConfirmSessions: Boolean = true,
+    val installOptions: InstallOptions = InstallOptions(),
+    val dexoptMode: DexoptMode = DexoptMode.OFF,
+    val maxConcurrentDownloads: Int = InstallerPreferencesRepository.DEFAULT_CONCURRENT_DOWNLOADS,
+    val maxConcurrentInstalls: Int = InstallerPreferencesRepository.DEFAULT_CONCURRENT_INSTALLS,
 ) {
     val showInstallerPicker: Boolean get() = installerPickerTarget != null
 }
@@ -51,12 +64,16 @@ class InstallerSettingsViewModel(
     private val controller: InstallerPreferencesRepository,
     private val discovery: InstallerDiscoveryRepository,
     platform: UiPlatform,
+    private val tools: PackageToolsRepository = object : PackageToolsRepository {},
 ) : ViewModel() {
 
     private val installationSupported = platform.packageInstallationSupported
 
     private val _uiState = MutableStateFlow(
-        InstallerSettingsUiState(installationSupported = installationSupported)
+        InstallerSettingsUiState(
+            installationSupported = installationSupported,
+            toolsSupported = tools.supported,
+        )
     )
     val uiState: StateFlow<InstallerSettingsUiState> = _uiState.asStateFlow()
 
@@ -122,6 +139,14 @@ class InstallerSettingsViewModel(
             thirdPartyInstallerPackage = selectedPackage,
             attributionMode = controller.attributionMode(),
             attributionCustomPackage = controller.attributionCustomPackage(),
+            toolsSupported = tools.supported,
+            externalSilentInstall = controller.externalSilentInstall(),
+            externalConfirmOnMismatch = controller.externalConfirmOnMismatch(),
+            autoApproveConfirmSessions = controller.autoApproveConfirmSessions(),
+            installOptions = controller.installOptions(),
+            dexoptMode = controller.dexoptMode(),
+            maxConcurrentDownloads = controller.maxConcurrentDownloads(),
+            maxConcurrentInstalls = controller.maxConcurrentInstalls(),
         )
     }
 
@@ -292,5 +317,50 @@ class InstallerSettingsViewModel(
             )
         }
         viewModelScope.launch { controller.setAttributionCustomPackage(trimmed) }
+    }
+
+    fun checkRootStatus() {
+        if (!tools.supported || _uiState.value.checkingRoot) return
+        _uiState.update { it.copy(checkingRoot = true) }
+        viewModelScope.launch {
+            val granted = runCatchingCancellable { tools.checkRootStatus() }.getOrDefault(false)
+            _uiState.update { it.copy(rootStatus = granted, checkingRoot = false) }
+        }
+    }
+
+    fun setExternalSilentInstall(enabled: Boolean) {
+        _uiState.update { it.copy(externalSilentInstall = enabled) }
+        viewModelScope.launch { controller.setExternalSilentInstall(enabled) }
+    }
+
+    fun setExternalConfirmOnMismatch(enabled: Boolean) {
+        _uiState.update { it.copy(externalConfirmOnMismatch = enabled) }
+        viewModelScope.launch { controller.setExternalConfirmOnMismatch(enabled) }
+    }
+
+    fun setAutoApproveConfirmSessions(enabled: Boolean) {
+        _uiState.update { it.copy(autoApproveConfirmSessions = enabled) }
+        viewModelScope.launch { controller.setAutoApproveConfirmSessions(enabled) }
+    }
+
+    fun updateInstallOptions(transform: (InstallOptions) -> InstallOptions) {
+        val updated = transform(_uiState.value.installOptions)
+        _uiState.update { it.copy(installOptions = updated) }
+        viewModelScope.launch { controller.setInstallOptions(updated) }
+    }
+
+    fun setDexoptMode(mode: DexoptMode) {
+        _uiState.update { it.copy(dexoptMode = mode) }
+        viewModelScope.launch { controller.setDexoptMode(mode) }
+    }
+
+    fun setMaxConcurrentDownloads(count: Int) {
+        _uiState.update { it.copy(maxConcurrentDownloads = count) }
+        viewModelScope.launch { controller.setMaxConcurrentDownloads(count) }
+    }
+
+    fun setMaxConcurrentInstalls(count: Int) {
+        _uiState.update { it.copy(maxConcurrentInstalls = count) }
+        viewModelScope.launch { controller.setMaxConcurrentInstalls(count) }
     }
 }

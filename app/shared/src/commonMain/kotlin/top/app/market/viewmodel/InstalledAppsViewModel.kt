@@ -14,13 +14,22 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import top.app.market.domain.exception.InstalledPackagesUnavailableException
 import top.app.market.domain.model.installed.InstalledPackage
 import top.app.market.domain.model.market.AppSource
 import top.app.market.domain.repository.InstalledPackagesRepository
 import top.app.market.domain.repository.PackageRepository
+import top.app.market.domain.repository.PackageToolsRepository
 import top.app.market.domain.repository.UpdatePreferencesRepository
 import top.app.market.platform.UiPlatform
+import top.app.market.resources.Res
+import top.app.market.resources.app_clear_cache_failed
+import top.app.market.resources.app_clear_cache_success
+import top.app.market.resources.app_extract_failed
+import top.app.market.resources.app_extract_success
+import top.app.market.resources.app_uninstall_failed
+import top.app.market.resources.app_uninstall_success
 
 @Immutable
 data class InstalledAppsUiState(
@@ -29,8 +38,9 @@ data class InstalledAppsUiState(
     val loadFailed: Boolean = false,
     val query: String = "",
     val showSystemApps: Boolean = false,
-    val preferredSource: AppSource = AppSource.XIAOMI,
+    val preferredSource: AppSource = AppSource.OPPO,
     val totalCount: Int = 0,
+    val toolsSupported: Boolean = false,
     val apps: List<InstalledPackage> = emptyList(),
 )
 
@@ -46,6 +56,7 @@ class InstalledAppsViewModel(
     private val packages: PackageRepository,
     private val uiPlatform: UiPlatform,
     private val prefs: UpdatePreferencesRepository,
+    private val tools: PackageToolsRepository = object : PackageToolsRepository {},
 ) : ViewModel() {
 
     private val _raw = MutableStateFlow(RawInstalledApps())
@@ -78,10 +89,11 @@ class InstalledAppsViewModel(
                 showSystemApps = showSystemApps,
                 preferredSource = updateSource,
                 totalCount = visibleByType.size,
+                toolsSupported = tools.supported,
                 apps = filtered,
             )
         }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, InstalledAppsUiState())
+            .stateIn(viewModelScope, SharingStarted.Eagerly, InstalledAppsUiState(toolsSupported = tools.supported))
 
     init {
         reload(showLoading = true)
@@ -146,4 +158,34 @@ class InstalledAppsViewModel(
     }
 
     fun uninstallApp(pkg: InstalledPackage): Boolean = uiPlatform.uninstallApp(pkg.packageName)
+
+    fun extractApk(pkg: InstalledPackage) {
+        if (!tools.supported) return
+        viewModelScope.launch {
+            val label = pkg.displayName.ifBlank { pkg.packageName }
+            tools.extractApk(pkg.packageName, label, pkg.versionName)
+                .onSuccess { path -> uiPlatform.showToast(getString(Res.string.app_extract_success, path)) }
+                .onFailure { err -> uiPlatform.showToast(getString(Res.string.app_extract_failed, err.message ?: "")) }
+        }
+    }
+
+    fun silentUninstall(pkg: InstalledPackage, keepData: Boolean) {
+        if (!tools.supported) return
+        viewModelScope.launch {
+            val label = pkg.displayName.ifBlank { pkg.packageName }
+            tools.silentUninstall(pkg.packageName, keepData)
+                .onSuccess { uiPlatform.showToast(getString(Res.string.app_uninstall_success, label)) }
+                .onFailure { err -> uiPlatform.showToast(getString(Res.string.app_uninstall_failed, err.message ?: "")) }
+        }
+    }
+
+    fun clearCache(pkg: InstalledPackage) {
+        if (!tools.supported) return
+        viewModelScope.launch {
+            val label = pkg.displayName.ifBlank { pkg.packageName }
+            tools.clearAppCache(pkg.packageName)
+                .onSuccess { uiPlatform.showToast(getString(Res.string.app_clear_cache_success, label)) }
+                .onFailure { err -> uiPlatform.showToast(getString(Res.string.app_clear_cache_failed, err.message ?: "")) }
+        }
+    }
 }

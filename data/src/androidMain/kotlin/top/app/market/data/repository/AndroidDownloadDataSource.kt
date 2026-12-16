@@ -1,6 +1,7 @@
 package top.app.market.data.repository
 
 import android.content.pm.PackageInstaller
+import android.net.Uri
 import top.app.market.data.download.PlatformDownloadDataSource
 import top.app.market.data.install.DeltaFallbackBus
 import top.app.market.data.install.RemotePackageDownloader
@@ -26,13 +27,18 @@ import top.app.market.domain.model.install.DeltaFallback
 import top.app.market.domain.model.install.InstallArtifact
 import top.app.market.domain.model.install.InstallEvent
 import top.app.market.domain.model.install.InstallFailureCode
+import top.app.market.domain.model.install.InstallOptions
 import top.app.market.domain.model.install.InstallRequest
 import top.app.market.domain.model.install.InstallSource
 import top.app.market.domain.model.install.InstallUserAction
+import top.app.market.domain.model.installer.DexoptMode
 import top.app.market.domain.model.installer.InstallerMode
+import top.app.market.domain.model.update.UpdateHistoryEntry
 import top.app.market.domain.repository.InstallRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
 import top.app.market.domain.repository.PackageRepository
+import top.app.market.domain.repository.PackageToolsRepository
+import top.app.market.domain.repository.UpdateHistoryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +74,8 @@ internal class AndroidDownloadDataSource(
     private val launcher: InstallTaskLauncher,
     private val packageChanges: PackageChangeHandler,
     private val deltaFallbackBus: DeltaFallbackBus,
+    private val history: UpdateHistoryRepository,
+    private val packageTools: PackageToolsRepository,
     private val scope: CoroutineScope,
 ) : PlatformDownloadDataSource,
     InstallTaskProcessor,
@@ -79,7 +87,7 @@ internal class AndroidDownloadDataSource(
     private val mutableTaskStates = MutableStateFlow<Map<DownloadTaskKey, DownloadState>>(emptyMap())
     override val taskStates: StateFlow<Map<DownloadTaskKey, DownloadState>> = mutableTaskStates.asStateFlow()
 
-    private val mutableInstalledPackages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val mutableInstalledPackages = MutableSharedFlow<String>(extraBufferCapacity = 64)
     override val installedPackages: SharedFlow<String> = mutableInstalledPackages.asSharedFlow()
     override val deltaFallbacks: SharedFlow<DeltaFallback> = deltaFallbackBus.events
 
@@ -234,6 +242,34 @@ internal class AndroidDownloadDataSource(
         }
     }
 
+    override fun retryLocal(packageName: String) {
+        scope.launch {
+            restored.await()
+            val record = lifecycleMutex.withLock {
+                val candidate = tasks.all().lastOrNull {
+                    it.request.packageName == packageName &&
+                        it.phase in ResumablePhases &&
+                        it.request.artifacts.all { artifact -> artifact.source is InstallSource.Local }
+                } ?: return@withLock null
+                val missing = candidate.request.artifacts.any { artifact ->
+                    val uri = runCatching { Uri.parse((artifact.source as InstallSource.Local).uri) }.getOrNull()
+                    uri == null || (uri.scheme == "file" && !File(uri.path.orEmpty()).isFile)
+                }
+                if (missing) {
+                    tasks.remove(candidate.id)
+                    staging.clear(candidate.id)
+                    removePublishedState(candidate)
+                    publishFailureAction(InstallFailureCode.STORAGE, "本地暂存安装包已失效，请重新打开")
+                    return@withLock null
+                }
+                tasks.update(candidate.id) {
+                    it.copy(phase = DownloadPhase.QUEUED, errorMessage = "")
+                }?.also(::publishState)
+            } ?: return@launch
+            launchTask(record)
+        }
+    }
+
     override fun consumePendingUserAction() {
         mutablePendingUserAction.value = null
     }
@@ -371,6 +407,16 @@ internal class AndroidDownloadDataSource(
         // This broadcast is the authoritative signal that PackageManager now sees the package.
         // Emit it even when the install-result callback already removed our task record.
         mutableInstalledPackages.emit(packageName)
+        if (completed.isNotEmpty() && packageName != packages.selfPackageName) {
+            scope.launch {
+                val mode = runCatching { preferences.mode() }.getOrNull()
+                val dexopt = runCatching { preferences.dexoptMode() }.getOrDefault(DexoptMode.OFF)
+                if (mode == InstallerMode.ROOT && dexopt != DexoptMode.OFF) {
+                    runCatching { packageTools.compileApp(packageName, dexopt) }
+                        .onFailure { debugLog("Dexopt") { "compile $packageName ($dexopt) failed: $it" } }
+                }
+            }
+        }
     }
 
     private suspend fun confirmInstall(
@@ -595,8 +641,10 @@ internal class AndroidDownloadDataSource(
         versionName: String,
         versionCode: Long,
         artifacts: List<ExternalStagedArtifact>,
+        optionsOverride: InstallOptions?,
     ) {
         restored.await()
+        val previous = runCatching { packages.installedVersionName(packageName) }.getOrNull()
         val record = lifecycleMutex.withLock {
             val existing = tasks.all().filter { it.request.packageName == packageName }
             if (existing.any { it.phase in ActivePhases }) {
@@ -623,6 +671,7 @@ internal class AndroidDownloadDataSource(
                     )
                 },
                 saveToDownloads = false,
+                optionsOverride = optionsOverride,
             )
             InstallTaskRecord(
                 id = taskId,
@@ -633,6 +682,22 @@ internal class AndroidDownloadDataSource(
                 tasks.put(it)
                 publishState(it)
             }
+        }
+        runCatching {
+            history.markPending(
+                UpdateHistoryEntry(
+                    appId = 0L,
+                    packageName = packageName,
+                    displayName = displayName,
+                    versionName = versionName,
+                    versionCode = versionCode,
+                    previousVersionName = previous.orEmpty(),
+                    icon = "",
+                    changeLog = "",
+                    installedAt = System.currentTimeMillis(),
+                    source = null,
+                )
+            )
         }
         launchTask(record, propagateFailure = true)
     }
@@ -838,7 +903,7 @@ internal class AndroidDownloadDataSource(
         const val PRIVILEGED_CONFIRM_TIMEOUT_MS = 180_000L
         const val STANDARD_CONFIRM_TIMEOUT_MS = 180_000L
         const val INSTALL_CONFIRM_INTERVAL_MS = 400L
-        const val MAX_CONCURRENT_DOWNLOADS = 8
+        const val MAX_CONCURRENT_DOWNLOADS = 16
         const val STALE_INSTALL_AGE_MS = 30 * 60 * 1000L
     }
 }

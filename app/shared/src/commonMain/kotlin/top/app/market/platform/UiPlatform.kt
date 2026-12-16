@@ -19,6 +19,12 @@ interface UiPlatform {
     /** 触发系统卸载应用界面；无法拉起时返回 false。 */
     fun uninstallApp(packageName: String): Boolean = false
 
+    fun pickLocalPackages(): Boolean = false
+
+    fun openPackageAppInfo(packageName: String): Boolean = false
+
+    fun openDefaultAppsSettings(): Boolean = false
+
     /** 读取剪贴板文本；剪贴板自上次读取后没有变化时返回 null，避免重复读取（Android 每次读取会提示用户）。 */
     suspend fun readNewClipboardText(): String? = null
 }

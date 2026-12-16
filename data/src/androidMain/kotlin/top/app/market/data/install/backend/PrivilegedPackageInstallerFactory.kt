@@ -26,11 +26,6 @@ internal class PrivilegedPackageInstallerFactory(
             "android.content.pm.IPackageInstaller",
             wrapBinder(packageInstallerInterface.asBinder()),
         )
-        runCatching {
-            packageInstaller.javaClass
-                .getMethod("disableVerificationForUid", Int::class.javaPrimitiveType)
-                .invoke(packageInstaller, Process.myUid())
-        }
         val installer = constructPackageInstaller(packageInstaller, callerPackageName)
         return PackageInstallerAccess(
             packageInstaller = installer,

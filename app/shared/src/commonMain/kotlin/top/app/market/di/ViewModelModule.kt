@@ -17,6 +17,7 @@ import top.app.market.viewmodel.ThemeSettingsViewModel
 import top.app.market.viewmodel.TodayViewModel
 import top.app.market.viewmodel.UpdateHistoryViewModel
 import top.app.market.viewmodel.UpdatesViewModel
+import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
@@ -28,9 +29,9 @@ val viewModelModule = module {
     viewModelOf(::SearchViewModel)
     viewModelOf(::SavedPackagesViewModel)
     viewModelOf(::DownloadingAppsViewModel)
-    viewModelOf(::InstalledAppsViewModel)
+    viewModel { InstalledAppsViewModel(get(), get(), get(), get(), get()) }
     viewModelOf(::ManualUpdateViewModel)
-    viewModelOf(::InstallerSettingsViewModel)
+    viewModel { InstallerSettingsViewModel(get(), get(), get(), get()) }
     viewModelOf(::IgnoredAppsViewModel)
     viewModelOf(::HistoricalVersionsViewModel)
     viewModelOf(::DeviceProfileViewModel)

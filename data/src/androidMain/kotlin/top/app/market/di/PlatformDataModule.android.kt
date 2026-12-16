@@ -41,6 +41,7 @@ import top.app.market.data.remote.xiaomi.platform.DeviceDefaultsDataSource
 import top.app.market.data.remote.xiaomi.platform.XiaomiDeviceIdentityDataSource
 import top.app.market.data.repository.AndroidDownloadDataSource
 import top.app.market.data.repository.AndroidInstallerDiscoveryRepositoryImpl
+import top.app.market.data.repository.AndroidPackageToolsRepositoryImpl
 import top.app.market.data.repository.InstallerPreferencesRepositoryImpl
 import top.app.market.data.repository.PackageRepositoryImpl
 import top.app.market.data.repository.SavedPackageRepositoryImpl
@@ -50,6 +51,7 @@ import top.app.market.domain.repository.InstalledPackagesRepository
 import top.app.market.domain.repository.InstallerDiscoveryRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
 import top.app.market.domain.repository.PackageRepository
+import top.app.market.domain.repository.PackageToolsRepository
 import top.app.market.domain.repository.SavedPackageRepository
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.bind
@@ -82,6 +84,7 @@ internal actual val platformDataModule: Module = module {
     singleOf(::PackageStagingDownloader)
     singleOf(::PrivilegedPackageInstallerFactory)
     singleOf(::RootBinderBridge)
+    singleOf(::AndroidPackageToolsRepositoryImpl) { bind<PackageToolsRepository>() }
     singleOf(::StandardInstallerBackend)
     singleOf(::RootInstallerBackend)
     singleOf(::ShizukuInstallerBackend)

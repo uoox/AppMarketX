@@ -19,5 +19,6 @@ interface DownloadRepository {
     fun cancel(packageName: String)
     fun cancel(packageName: String, versionCode: Long)
     fun clear(packageName: String)
+    fun retryLocal(packageName: String) {}
     fun consumePendingUserAction()
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -19,11 +20,17 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import top.app.market.domain.model.installer.DexoptMode
 import top.app.market.domain.model.installer.InstallerAttributionMode
 import top.app.market.domain.model.installer.InstallerFallbackMode
 import top.app.market.domain.model.installer.InstallerMode
+import top.app.market.domain.repository.InstallerPreferencesRepository
+import top.app.market.platform.UiPlatform
 import top.app.market.resources.Res
 import top.app.market.resources.cancel
+import top.app.market.resources.install_local_package
+import top.app.market.resources.install_local_package_summary
+import top.app.market.resources.install_local_unavailable
 import top.app.market.resources.installer_attribution
 import top.app.market.resources.installer_attribution_auto
 import top.app.market.resources.installer_attribution_auto_summary
@@ -54,8 +61,52 @@ import top.app.market.resources.installer_mode_shizuku
 import top.app.market.resources.installer_mode_shizuku_summary
 import top.app.market.resources.installer_mode_third_party
 import top.app.market.resources.installer_mode_third_party_summary
+import top.app.market.resources.installer_auto_approve_confirm
+import top.app.market.resources.installer_auto_approve_confirm_summary
 import top.app.market.resources.installer_auto_launch_confirm
 import top.app.market.resources.installer_auto_launch_confirm_summary
+import top.app.market.resources.installer_category_concurrency
+import top.app.market.resources.installer_category_external
+import top.app.market.resources.installer_category_flags
+import top.app.market.resources.installer_category_mode
+import top.app.market.resources.installer_category_tools
+import top.app.market.resources.installer_default_apps
+import top.app.market.resources.installer_default_apps_summary
+import top.app.market.resources.installer_dexopt_mode
+import top.app.market.resources.installer_dexopt_mode_summary
+import top.app.market.resources.installer_dexopt_off
+import top.app.market.resources.installer_dexopt_speed
+import top.app.market.resources.installer_dexopt_speed_profile
+import top.app.market.resources.installer_dexopt_verify
+import top.app.market.resources.installer_external_confirm_mismatch
+import top.app.market.resources.installer_external_confirm_mismatch_summary
+import top.app.market.resources.installer_external_silent
+import top.app.market.resources.installer_external_silent_summary
+import top.app.market.resources.installer_flag_all_users
+import top.app.market.resources.installer_flag_all_users_summary
+import top.app.market.resources.installer_flag_allow_downgrade
+import top.app.market.resources.installer_flag_allow_downgrade_summary
+import top.app.market.resources.installer_flag_allow_test
+import top.app.market.resources.installer_flag_allow_test_summary
+import top.app.market.resources.installer_flag_bypass_low_sdk
+import top.app.market.resources.installer_flag_bypass_low_sdk_summary
+import top.app.market.resources.installer_flag_disable_verify
+import top.app.market.resources.installer_flag_disable_verify_summary
+import top.app.market.resources.installer_flag_dont_kill
+import top.app.market.resources.installer_flag_dont_kill_summary
+import top.app.market.resources.installer_flag_grant_permissions
+import top.app.market.resources.installer_flag_grant_permissions_summary
+import top.app.market.resources.installer_flag_smart_abi
+import top.app.market.resources.installer_flag_smart_abi_summary
+import top.app.market.resources.installer_max_downloads
+import top.app.market.resources.installer_max_downloads_summary
+import top.app.market.resources.installer_max_installs
+import top.app.market.resources.installer_max_installs_summary
+import top.app.market.resources.installer_root_status
+import top.app.market.resources.installer_root_status_checking
+import top.app.market.resources.installer_root_status_denied
+import top.app.market.resources.installer_root_status_granted
+import top.app.market.resources.installer_root_status_unknown
 import top.app.market.resources.installer_no_user_action
 import top.app.market.resources.installer_no_user_action_summary
 import top.app.market.resources.installer_none
@@ -72,6 +123,7 @@ import top.app.market.ui.component.blur.panelBlur
 import top.app.market.viewmodel.InstallerPickerTarget
 import top.app.market.viewmodel.InstallerSettingsViewModel
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.blur.MaterialBlurDefaults
@@ -84,6 +136,8 @@ import io.github.suqi8.coui.kmp.overlay.OverlayInputDialog
 import io.github.suqi8.coui.kmp.overlay.OverlaySingleChoiceDialog
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.preference.OverlayDropdownPreference
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
+import io.github.suqi8.coui.kmp.preference.PreferenceCategoryDefaults
 import io.github.suqi8.coui.kmp.preference.RadioButtonLocation
 import io.github.suqi8.coui.kmp.preference.RadioButtonPreference
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
@@ -97,6 +151,8 @@ fun InstallerSettingsScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiPlatform = koinInject<UiPlatform>()
+    val localUnavailable = stringResource(Res.string.install_local_unavailable)
 
     MarketScaffold(
         title = stringResource(Res.string.installer_section),
@@ -105,11 +161,12 @@ fun InstallerSettingsScreen(
         val layoutDirection = LocalLayoutDirection.current
         val listState = rememberLazyListState()
         val contentPadding = PaddingValues(
-            start = innerPadding.calculateStartPadding(layoutDirection) + PageHorizontalPadding,
-            end = innerPadding.calculateEndPadding(layoutDirection) + PageHorizontalPadding,
+            start = innerPadding.calculateStartPadding(layoutDirection),
+            end = innerPadding.calculateEndPadding(layoutDirection),
             top = innerPadding.calculateTopPadding() + PageVerticalPadding,
             bottom = innerPadding.calculateBottomPadding() + PageVerticalPadding,
         )
+        val cardModifier = Modifier.fillMaxWidth().padding(horizontal = PageHorizontalPadding)
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -120,14 +177,69 @@ fun InstallerSettingsScreen(
                     .overScrollVertical()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 flingBehavior = rememberCOUIFlingBehavior(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.Top,
                 contentPadding = contentPadding,
             ) {
+                if (state.installationSupported) {
+                    item(key = "section-tools") {
+                        PreferenceCategory(title = stringResource(Res.string.installer_category_tools))
+                    }
+                    item(key = "tools-card") {
+                        val rootSummary = when {
+                            state.checkingRoot -> stringResource(Res.string.installer_root_status_checking)
+                            state.rootStatus == true -> stringResource(Res.string.installer_root_status_granted)
+                            state.rootStatus == false -> stringResource(Res.string.installer_root_status_denied)
+                            else -> stringResource(Res.string.installer_root_status_unknown)
+                        }
+                        Card(modifier = cardModifier) {
+                            CardListGroup {
+                                if (state.toolsSupported) {
+                                    item(key = "root-status") {
+                                        ArrowPreference(
+                                            title = stringResource(Res.string.installer_root_status),
+                                            summary = rootSummary,
+                                            onClick = viewModel::checkRootStatus,
+                                        )
+                                    }
+                                }
+                                item(key = "install-local") {
+                                    ArrowPreference(
+                                        title = stringResource(Res.string.install_local_package),
+                                        summary = stringResource(Res.string.install_local_package_summary),
+                                        onClick = {
+                                            if (!uiPlatform.pickLocalPackages()) {
+                                                uiPlatform.showToast(localUnavailable)
+                                            }
+                                        },
+                                    )
+                                }
+                                item(key = "default-apps") {
+                                    ArrowPreference(
+                                        title = stringResource(Res.string.installer_default_apps),
+                                        summary = stringResource(Res.string.installer_default_apps_summary),
+                                        onClick = { uiPlatform.openDefaultAppsSettings() },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "section-mode") {
+                    PreferenceCategory(
+                        title = stringResource(Res.string.installer_category_mode),
+                        modifier = if (state.installationSupported) {
+                            Modifier.padding(top = PreferenceCategoryDefaults.TopMarginLarge)
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
                 item(key = "mode") {
                     val selectedInstaller = state.installerCandidates.firstOrNull {
                         it.packageName == state.thirdPartyInstallerPackage
                     }
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(modifier = cardModifier) {
                         CardListGroup {
                             item(key = "mode-standard") {
                                 InstallerModeRow(
@@ -196,7 +308,7 @@ fun InstallerSettingsScreen(
                                 }
                             }
                         }
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        Card(modifier = cardModifier.padding(top = 12.dp)) {
                             CardListGroup {
                                 item(key = "fallback-mode") {
                                     OverlayDropdownPreference(
@@ -256,7 +368,7 @@ fun InstallerSettingsScreen(
                             InstallerAttributionMode.NONE ->
                                 stringResource(Res.string.installer_attribution_none_summary)
                         }
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        Card(modifier = cardModifier.padding(top = 12.dp)) {
                             CardListGroup {
                                 item(key = "attribution-mode") {
                                     OverlayDropdownPreference(
@@ -285,9 +397,207 @@ fun InstallerSettingsScreen(
                     }
                 }
 
+                if (state.installationSupported) {
+                    item(key = "section-external") {
+                        PreferenceCategory(
+                            title = stringResource(Res.string.installer_category_external),
+                            modifier = Modifier.padding(top = PreferenceCategoryDefaults.TopMarginLarge),
+                        )
+                    }
+                    item(key = "external-card") {
+                        Card(modifier = cardModifier) {
+                            CardListGroup {
+                                item(key = "external-silent") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_external_silent),
+                                        summary = stringResource(Res.string.installer_external_silent_summary),
+                                        checked = state.externalSilentInstall,
+                                        onCheckedChange = viewModel::setExternalSilentInstall,
+                                    )
+                                }
+                                if (state.externalSilentInstall) {
+                                    item(key = "external-confirm-mismatch") {
+                                        SwitchPreference(
+                                            title = stringResource(Res.string.installer_external_confirm_mismatch),
+                                            summary = stringResource(Res.string.installer_external_confirm_mismatch_summary),
+                                            checked = state.externalConfirmOnMismatch,
+                                            onCheckedChange = viewModel::setExternalConfirmOnMismatch,
+                                        )
+                                    }
+                                }
+                                if (state.mode == InstallerMode.ROOT) {
+                                    item(key = "auto-approve-confirm") {
+                                        SwitchPreference(
+                                            title = stringResource(Res.string.installer_auto_approve_confirm),
+                                            summary = stringResource(Res.string.installer_auto_approve_confirm_summary),
+                                            checked = state.autoApproveConfirmSessions,
+                                            onCheckedChange = viewModel::setAutoApproveConfirmSessions,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.mode == InstallerMode.ROOT || state.mode == InstallerMode.SHIZUKU) {
+                    item(key = "section-flags") {
+                        PreferenceCategory(
+                            title = stringResource(Res.string.installer_category_flags),
+                            modifier = Modifier.padding(top = PreferenceCategoryDefaults.TopMarginLarge),
+                        )
+                    }
+                    item(key = "flags-card") {
+                        val opts = state.installOptions
+                        val dexoptModes = DexoptMode.entries
+                        val dexoptLabels = listOf(
+                            stringResource(Res.string.installer_dexopt_off),
+                            stringResource(Res.string.installer_dexopt_verify),
+                            stringResource(Res.string.installer_dexopt_speed_profile),
+                            stringResource(Res.string.installer_dexopt_speed),
+                        )
+                        Card(modifier = cardModifier) {
+                            CardListGroup {
+                                item(key = "flag-disable-verify") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_flag_disable_verify),
+                                        summary = stringResource(Res.string.installer_flag_disable_verify_summary),
+                                        checked = opts.disableVerification,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(disableVerification = checked) }
+                                        },
+                                    )
+                                }
+                                item(key = "flag-allow-downgrade") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_flag_allow_downgrade),
+                                        summary = stringResource(Res.string.installer_flag_allow_downgrade_summary),
+                                        checked = opts.allowDowngrade,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(allowDowngrade = checked) }
+                                        },
+                                    )
+                                }
+                                item(key = "flag-smart-abi") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_flag_smart_abi),
+                                        summary = stringResource(Res.string.installer_flag_smart_abi_summary),
+                                        checked = opts.smartAbiOverride,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(smartAbiOverride = checked) }
+                                        },
+                                    )
+                                }
+                                item(key = "flag-bypass-low-sdk") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_flag_bypass_low_sdk),
+                                        summary = stringResource(Res.string.installer_flag_bypass_low_sdk_summary),
+                                        checked = opts.bypassLowTargetSdk,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(bypassLowTargetSdk = checked) }
+                                        },
+                                    )
+                                }
+                                item(key = "flag-allow-test") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_flag_allow_test),
+                                        summary = stringResource(Res.string.installer_flag_allow_test_summary),
+                                        checked = opts.allowTestOnly,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(allowTestOnly = checked) }
+                                        },
+                                    )
+                                }
+                                item(key = "flag-grant-perms") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_flag_grant_permissions),
+                                        summary = stringResource(Res.string.installer_flag_grant_permissions_summary),
+                                        checked = opts.grantAllPermissions,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(grantAllPermissions = checked) }
+                                        },
+                                    )
+                                }
+                                item(key = "flag-dont-kill") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_flag_dont_kill),
+                                        summary = stringResource(Res.string.installer_flag_dont_kill_summary),
+                                        checked = opts.dontKillApp,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(dontKillApp = checked) }
+                                        },
+                                    )
+                                }
+                                item(key = "flag-all-users") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_flag_all_users),
+                                        summary = stringResource(Res.string.installer_flag_all_users_summary),
+                                        checked = opts.installAllUsers,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(installAllUsers = checked) }
+                                        },
+                                    )
+                                }
+                                if (state.mode == InstallerMode.ROOT) {
+                                    item(key = "dexopt-mode") {
+                                        OverlayDropdownPreference(
+                                            title = stringResource(Res.string.installer_dexopt_mode),
+                                            summary = stringResource(Res.string.installer_dexopt_mode_summary),
+                                            items = dexoptLabels,
+                                            selectedIndex = dexoptModes.indexOf(state.dexoptMode).coerceAtLeast(0),
+                                            onSelectedIndexChange = { index ->
+                                                dexoptModes.getOrNull(index)?.let(viewModel::setDexoptMode)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.installationSupported) {
+                    item(key = "section-concurrency") {
+                        PreferenceCategory(
+                            title = stringResource(Res.string.installer_category_concurrency),
+                            modifier = Modifier.padding(top = PreferenceCategoryDefaults.TopMarginLarge),
+                        )
+                    }
+                    item(key = "concurrency-card") {
+                        val downloadOptions = InstallerPreferencesRepository.DOWNLOAD_CONCURRENCY_OPTIONS
+                        val installOptions = InstallerPreferencesRepository.INSTALL_CONCURRENCY_OPTIONS
+                        Card(modifier = cardModifier) {
+                            CardListGroup {
+                                item(key = "max-downloads") {
+                                    OverlayDropdownPreference(
+                                        title = stringResource(Res.string.installer_max_downloads),
+                                        summary = stringResource(Res.string.installer_max_downloads_summary),
+                                        items = downloadOptions.map { it.toString() },
+                                        selectedIndex = downloadOptions.indexOf(state.maxConcurrentDownloads).coerceAtLeast(0),
+                                        onSelectedIndexChange = { index ->
+                                            downloadOptions.getOrNull(index)?.let(viewModel::setMaxConcurrentDownloads)
+                                        },
+                                    )
+                                }
+                                item(key = "max-installs") {
+                                    OverlayDropdownPreference(
+                                        title = stringResource(Res.string.installer_max_installs),
+                                        summary = stringResource(Res.string.installer_max_installs_summary),
+                                        items = installOptions.map { it.toString() },
+                                        selectedIndex = installOptions.indexOf(state.maxConcurrentInstalls).coerceAtLeast(0),
+                                        onSelectedIndexChange = { index ->
+                                            installOptions.getOrNull(index)?.let(viewModel::setMaxConcurrentInstalls)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item(key = "save") {
                     val deleteAfterInstall = state.mode == InstallerMode.THIRD_PARTY
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    Card(modifier = cardModifier.padding(top = 12.dp)) {
                         CardListGroup {
                             item(key = "save-downloads") {
                                 SwitchPreference(

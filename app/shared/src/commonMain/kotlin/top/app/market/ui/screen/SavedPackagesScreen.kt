@@ -28,11 +28,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.app.market.domain.model.installer.SavedPackage
+import top.app.market.platform.UiPlatform
 import top.app.market.resources.Res
 import top.app.market.resources.cancel
 import top.app.market.resources.confirm
 import top.app.market.resources.delete
 import top.app.market.resources.install
+import top.app.market.resources.install_local_package
+import top.app.market.resources.install_local_short
+import top.app.market.resources.install_local_unavailable
 import top.app.market.resources.install_success_message
 import top.app.market.resources.install_success_title
 import top.app.market.resources.install_waiting_message
@@ -42,6 +46,7 @@ import top.app.market.resources.saved_package_delete_confirm
 import top.app.market.resources.saved_packages
 import top.app.market.ui.component.AppCompactButton
 import top.app.market.ui.component.AppIcon
+import top.app.market.ui.component.AppTextButton
 import top.app.market.ui.component.CardSegmentContainer
 import top.app.market.ui.component.CouiVerticalScrollBar
 import top.app.market.ui.component.LoadingBox
@@ -53,6 +58,7 @@ import top.app.market.ui.util.formatSize
 import top.app.market.ui.util.formatTimeHm
 import top.app.market.viewmodel.SavedPackagesViewModel
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.blur.MaterialBlurDefaults
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
@@ -70,6 +76,8 @@ fun SavedPackagesScreen(
     viewModel: SavedPackagesViewModel,
     onBack: () -> Unit,
 ) {
+    val uiPlatform = koinInject<UiPlatform>()
+    val localUnavailable = stringResource(Res.string.install_local_unavailable)
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var deletingPackage by remember { mutableStateOf<SavedPackage?>(null) }
     var retainedDeletingName by remember { mutableStateOf("") }
@@ -88,6 +96,18 @@ fun SavedPackagesScreen(
     MarketScaffold(
         title = stringResource(Res.string.saved_packages),
         onBack = onBack,
+        actions = {
+            if (uiPlatform.packageInstallationSupported) {
+                AppTextButton(
+                    text = stringResource(Res.string.install_local_short),
+                    onClick = {
+                        if (!uiPlatform.pickLocalPackages()) uiPlatform.showToast(localUnavailable)
+                    },
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        },
     ) { innerPadding, backdropModifier, scrollBehavior ->
         val layoutDirection = LocalLayoutDirection.current
         val listState = rememberLazyListState()
@@ -113,6 +133,18 @@ fun SavedPackagesScreen(
                     state.packages.isEmpty() -> item(key = "empty") {
                         MarketEmptyState(
                             title = stringResource(Res.string.no_saved_packages),
+                            actionText = if (uiPlatform.packageInstallationSupported) {
+                                stringResource(Res.string.install_local_package)
+                            } else {
+                                null
+                            },
+                            onActionClick = if (uiPlatform.packageInstallationSupported) {
+                                {
+                                    if (!uiPlatform.pickLocalPackages()) uiPlatform.showToast(localUnavailable)
+                                }
+                            } else {
+                                null
+                            },
                             modifier = Modifier.fillParentMaxSize(),
                         )
                     }

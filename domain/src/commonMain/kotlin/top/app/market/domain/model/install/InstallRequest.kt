@@ -13,4 +13,5 @@ data class InstallRequest(
     val sourceSavedPackageId: String? = null,
     val icon: String = "",
     val marketSource: AppSource? = null,
+    val optionsOverride: InstallOptions? = null,
 )

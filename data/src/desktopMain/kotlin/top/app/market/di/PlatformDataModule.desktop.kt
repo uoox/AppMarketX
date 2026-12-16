@@ -19,12 +19,14 @@ import top.app.market.data.repository.DesktopInstallerDiscoveryRepositoryImpl
 import top.app.market.data.repository.DesktopInstallerPreferencesRepositoryImpl
 import top.app.market.data.repository.DesktopPackageDownloader
 import top.app.market.data.repository.DesktopPackageRepositoryImpl
+import top.app.market.data.repository.DesktopPackageToolsRepositoryImpl
 import top.app.market.data.repository.DesktopSavedPackageRepositoryImpl
 import top.app.market.domain.repository.InstalledApkHashRepository
 import top.app.market.domain.repository.InstalledPackagesRepository
 import top.app.market.domain.repository.InstallerDiscoveryRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
 import top.app.market.domain.repository.PackageRepository
+import top.app.market.domain.repository.PackageToolsRepository
 import top.app.market.domain.repository.SavedPackageRepository
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.bind
@@ -44,6 +46,7 @@ internal actual val platformDataModule: Module = module {
     singleOf(::DesktopInstalledPackagesRepositoryImpl) { bind<InstalledPackagesRepository>() }
     singleOf(::DesktopInstalledApkHashRepositoryImpl) { bind<InstalledApkHashRepository>() }
     singleOf(::DesktopPackageRepositoryImpl) { bind<PackageRepository>() }
+    singleOf(::DesktopPackageToolsRepositoryImpl) { bind<PackageToolsRepository>() }
     singleOf(::DesktopSavedPackageRepositoryImpl) { bind<SavedPackageRepository>() }
     singleOf(::DesktopInstallerPreferencesRepositoryImpl) { bind<InstallerPreferencesRepository>() }
     singleOf(::DesktopInstallerDiscoveryRepositoryImpl) { bind<InstallerDiscoveryRepository>() }

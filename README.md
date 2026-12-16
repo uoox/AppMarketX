@@ -1,31 +1,28 @@
 # AppMarket X
 
-极简、无推荐、高并发 Root 静默安装与国内应用更新二合一客户端（包名 `cc.uoox.appmarket`）。基于 [HSSkyBoy/AppMarket](https://github.com/HSSkyBoy/AppMarket) 二次开发，把「OPPO 应用源批量查更新 / 搜索」与「类似 Installer X 的系统全局 APK 透明静默安装」合进同一个软件，直接替掉厂商应用商店与独立第三方安装器。
+极简默认、高并发 Root 静默安装与多源国内应用更新二合一客户端（包名 `cc.uoox.appmarket`）。基于 [HSSkyBoy/AppMarket](https://github.com/HSSkyBoy/AppMarket) 二次开发，把「OPPO 应用源批量查更新 / 多源搜索」与「完整可控的系统全局 APK 安装器」合进同一个软件，直接替掉厂商应用商店与独立第三方安装器。
 
-## 为什么改这一版
+## 核心特性
 
-在刷了国际版系统或已 Root 的主力机上，装国内全量应用通常要用「OPPO 软件商店（APP Picks）」配合「Installer X」：
-- 非系统特权目录下的商店没有 `INSTALL_PACKAGES` 权限，遇到 `PackageInstaller.Session`（`CONFIRM_INSTALL`）会被系统硬编码切回自带安装器并触发 Google Play Protect 或 `StdSP Core`（`com.oplus.stdsp`）漫长扫包弹窗；
-- 批量更新时只能逐个排队等待；
-- 原厂商店充满今日推荐、游戏榜单与社交推广，实际日常需求只有**更新已装应用**和**偶尔搜一下银行/工具软件**。
+1. **精简默认，多 Tab 自由开关**
+   - 默认底栏仅保留 **「更新 · 搜索 · 设置」**，启动直达更新页；可在 **设置 → 主题 → 导航栏项目** 按需重新开启「今日」「游戏」「应用」页签，开启后设置页自动露出对应的今日来源与分类来源选项。
+   - 默认更新源与搜索源为 **OPPO**（支持 OPPO 增量差分补丁本地合成，仍可在设置中切换小米、vivo、应用宝、华为、荣耀、三星、酷安、TapTap、豌豆荚、F-Droid、Google Play 等多源），默认开启去搜索广告、过滤快应用与预约应用、精简应用副标题，默认安装器为 **Root**。
 
-## 核心改动
+2. **完整安装器能力（替代独立第三方安装器）**
+   - **快捷操作**：在「设置 → 下载与安装」与「保存的安装包」页新增「安装本地安装包」多选入口（支持 `.apk` / `.apks` / `.xapk` / `.apkm` / `.apk.1`）；在「安装方式」页新增一键检测 Root 权限状态与跳转系统默认应用设置。
+   - **外部包接管与预览确认弹窗**：`ExternalInstallActivity` 支持两种模式：
+     - **静默模式（默认）**：外部打开单包/多包直接后台静默安装，零主界面跳转；默认开启「签名不一致或降级时弹窗确认」，检测到风险自动转为预览卡片（关闭后走零签名扫描极速路径）。
+     - **预览与批量选择模式**：手动选包或关闭静默模式时弹出原生 COUI 卡片，展示版本变化、包体积与分包数、`minSdk/targetSdk`、ABI 架构与 SHA-256 签名比对结果；支持多包勾选并发安装、单次覆盖 8 项高级安装参数，以及 Root 模式下一键「卸载签名冲突旧版后重装」。
+   - **高级安装参数与 `dex2oat` 编译**：全部 8 项特权 `installFlags` 可在「安装方式」页独立开关——跳过系统/Play Protect 校验、允许降级、智能 64 位优先 / ABI 兼容、绕过低 `targetSdk` 拦截、允许 `testOnly` 测试包、自动授予全部运行时权限、安装时不强停应用、为所有用户安装；支持开关 `CONFIRM_INSTALL` 会话自动授权，并可选安装后后台执行 `dex2oat` 编译（`verify` / `speed-profile` / `speed`）。
+   - **已安装应用工具箱**：在「已安装应用」列表菜单中新增提取安装包（导出单 `.apk` 或拆分 `.apks` 至 `Downloads/AppMarketX/Extracted/`）、Root 静默卸载（支持保留数据卸载，带二次确认）、Root 清除缓存与跳转系统应用信息。
 
-1. **彻底去推荐化，开箱锁定 OPPO + Root**
-   - 移除「今日推荐」「游戏」「应用榜单」3 个页签及相关设置项，底栏只留 **「更新 · 搜索 · 设置」**，启动直达更新页。
-   - 默认更新源与搜索源锁定为 **OPPO**（支持 OPPO 增量差分补丁本地合成，仍可在设置中切换小米、vivo、应用宝、F-Droid 等其他源兜底），默认开启去搜索广告、过滤快应用与预约应用、裁剪应用副标题，默认安装器直接设为 **Root**。
+3. **动态并发流水线 + 常驻共享 Root Binder**
+   - **常驻共享 Root 守护进程**：引用计数 + 90 秒空闲保活 + `IBinder.DeathRecipient` 断链自动清理的共享 UID 0 服务，批量并发安装只起 1 次 `su`。
+   - **动态并发调度**：通过无取消泄漏的 `DynamicPermitPool` 将网络下载与 `PackageInstaller.Session` 写入解耦，默认 **6 路下载 / 4 路安装**，可在设置中实时调整（下载 1–8 / 安装 1–6）；外层任务队列上限 16，更新页「全部更新」元数据拉取并发上限 6，Ktor `CIO` 连接池扩容至 64（单路由 16）。
+   - **智能 64 位优先与旧架构兼容（`AbiInspector`）**：扫描全部拆分 APK 的原生库目录；双架构齐全时锁定 `arm64-v8a`，旧 `armeabi` 或跨架构包自动匹配 `abiOverride`。
 
-2. **双级并发流水线 + 常驻共享 Root Binder + 免扫包直装**
-   - **常驻共享 Root 守护进程**：将原本每装一个包起一次 `su app_process` 改为引用计数 + 90 秒空闲保活的共享 UID 0 `IPackageInstaller` Binder 服务，批量并发安装只起 1 次 `su`。
-   - **下载与写入解耦并发**：8 路活跃任务驱动 **6 路并发网络下载 / 差分合成** + **4 路并发 `PackageInstallerSession` 流式解压写入**，下载完成即刻释放网络槽位给下一任务。
-   - **跳过扫包与旧包拦截**：Root 会话自动调用 `IPackageInstaller.disableVerificationForUid` 并注入 `INSTALL_DISABLE_VERIFICATION`、`INSTALL_ALLOW_DOWNGRADE` 与 `INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK`，跳过 Google Play Protect 与厂商 `StdSP Core` 校验等待，支持直接覆盖降级与安装低 `targetSdk` 老应用。
-
-3. **系统全局透明静默安装器（替代 Installer X）**
-   - 内置无界面透明入口 `ExternalInstallActivity`，接管 `.apk`、`.apks`、`.xapk`、`.apkm`、`CONFIRM_INSTALL` 会话确认及系统「分享 → **静默安装**」（微信重命名的 `.apk.1` 文件可直接通过「用其他应用打开 / 分享」一键静默安装）。
-   - 点开外部安装包零主界面跳转、零弹窗闪烁，5ms 内接管文件描述符即退回原应用；多架构拆分包自动筛选本机 `arm64-v8a` 分包，多选多个不同应用 APK 时自动并发入队安装。
-
-4. **智能 64 位优先与旧架构兼容（`AbiInspector`）**
-   - 装包前扫描 ZIP 原生库目录：同时打包 32 位与 `arm64-v8a` 且 64 位 `.so` 齐全的应用显式锁定 `arm64-v8a` 运行；遇到远古 `armeabi`（ARMv5）或跨架构包时自动匹配 `abiOverride` 以触发系统转译兼容层。
+4. **队列与历史完善**
+   - 外部静默安装自动写入「更新历史」；更新页顶栏有活跃任务时显示 `队列 (N)` 快捷入口；下载队列中失败/暂停的本地任务支持直接重试与一键移除；启动时自动清理 15 分钟以上的 `ext_import_*` 残留缓存目录。
 
 ## 使用
 
@@ -38,7 +35,6 @@
 环境要求：**JDK 21–25**、**Android SDK 37**。
 
 ```bash
-# 运行全部单元测试并编译 Release APK
 ./gradlew :domain:desktopTest :data:desktopTest :app:shared:desktopTest :app:android:assembleRelease
 ```
 

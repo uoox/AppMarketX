@@ -1,5 +1,6 @@
 ﻿package top.app.market
 
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -21,6 +22,7 @@ import top.app.market.domain.model.market.MarketLinkParser
 import top.app.market.domain.repository.ThemePreferencesRepository
 import top.app.market.domain.model.theme.ThemeColorMode
 import top.app.market.domain.repository.UpdatePreferencesRepository
+import top.app.market.install.ExternalInstallActivity
 import top.app.market.platform.AndroidPermissionCoordinator
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.core.component.KoinComponent
@@ -44,6 +46,23 @@ class MainActivity : ComponentActivity(), KoinComponent {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             permissions.dispatchNotificationsResult()
         }
+    private val localPackagePickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isEmpty()) return@registerForActivityResult
+            val first = uris.first()
+            val clip = ClipData.newRawUri("packages", first)
+            for (i in 1 until uris.size) {
+                clip.addItem(ClipData.Item(uris[i]))
+            }
+            val launchIntent = Intent(this, ExternalInstallActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = first
+                clipData = clip
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(ExternalInstallActivity.EXTRA_FORCE_PREVIEW, true)
+            }
+            runCatching { startActivity(launchIntent) }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -52,6 +71,7 @@ class MainActivity : ComponentActivity(), KoinComponent {
         consumeExternalIntent(intent)
         permissions.registerInstalledApps(installedAppsPermissionLauncher)
         permissions.registerNotifications(postNotificationsPermissionLauncher)
+        permissions.registerLocalPackagePicker(localPackagePickerLauncher)
         setContent {
             val colorMode by themePreferences.colorMode.collectAsState()
             val darkMode = when (colorMode) {
@@ -148,6 +168,7 @@ class MainActivity : ComponentActivity(), KoinComponent {
     override fun onDestroy() {
         permissions.unregisterInstalledApps(installedAppsPermissionLauncher)
         permissions.unregisterNotifications(postNotificationsPermissionLauncher)
+        permissions.unregisterLocalPackagePicker(localPackagePickerLauncher)
         super.onDestroy()
     }
 

@@ -6,13 +6,16 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import top.app.market.data.install.backend.InstallerBackendSelector
 import top.app.market.data.install.backend.PackageInstallerAccess
+import top.app.market.data.install.backend.root.RootBinderBridge
 import top.app.market.data.install.network.ArtifactSourceReader
 import top.app.market.data.install.platform.InstallStatusIntentFactory
 import top.app.market.data.install.storage.MediaStorePackageStore
 import top.app.market.data.platform.debugLog
 import top.app.market.domain.model.install.InstallEvent
+import top.app.market.domain.model.install.InstallOptions
 import top.app.market.domain.model.install.InstallRequest
 import top.app.market.domain.model.install.InstallSource
 import top.app.market.domain.model.installer.InstallerAttributionResolver
@@ -33,8 +36,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.job
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -49,10 +50,11 @@ internal class AndroidInstallRepositoryImpl(
     private val statusIntentFactory: InstallStatusIntentFactory,
     private val discovery: InstallerDiscoveryRepository,
     private val thirdPartyInstaller: ThirdPartyInstallEngine,
+    private val rootBridge: RootBinderBridge,
 ) : InstallRepository {
     private val activeJobs = ConcurrentHashMap<String, Job>()
-    private val remoteStageSlots = Semaphore(MAX_CONCURRENT_REMOTE_STAGING)
-    private val sessionWriteSlots = Semaphore(MAX_CONCURRENT_SESSION_WRITES)
+    private val remoteStageSlots = DynamicPermitPool(InstallerPreferencesRepository.DEFAULT_CONCURRENT_DOWNLOADS)
+    private val sessionWriteSlots = DynamicPermitPool(InstallerPreferencesRepository.DEFAULT_CONCURRENT_INSTALLS)
 
     @SuppressLint("RequestInstallPackagesPolicy")
     override fun install(request: InstallRequest): Flow<InstallEvent> = channelFlow {
@@ -68,6 +70,9 @@ internal class AndroidInstallRepositoryImpl(
         var committed = false
         var access: PackageInstallerAccess? = null
         try {
+            val options = request.optionsOverride ?: preferences.installOptions()
+            remoteStageSlots.updateLimit(preferences.maxConcurrentDownloads())
+            sessionWriteSlots.updateLimit(preferences.maxConcurrentInstalls())
             var mode = preferences.mode()
             if (mode == InstallerMode.THIRD_PARTY) {
                 val packageName = preferences.thirdPartyInstallerPackage()
@@ -145,11 +150,14 @@ internal class AndroidInstallRepositoryImpl(
                         }
                     }
                 }
+                if (mode == InstallerMode.ROOT && options.disableVerification) {
+                    runCatching { rootBridge.disableVerificationForUid(Process.myUid()) }
+                }
                 pendingPackage = request.takeIf {
                     it.saveToDownloads && it.sourceSavedPackageId == null
                 }?.let { packageStore.createPending(it) }
 
-                val abiOverride = if (mode == InstallerMode.ROOT || mode == InstallerMode.SHIZUKU) {
+                val abiOverride = if ((mode == InstallerMode.ROOT || mode == InstallerMode.SHIZUKU) && options.smartAbiOverride) {
                     AbiInspector.resolveAbiOverride(request, staged)
                 } else {
                     null
@@ -157,6 +165,7 @@ internal class AndroidInstallRepositoryImpl(
                 val params = createSessionParams(
                     request = request,
                     mode = mode,
+                    options = options,
                     userActionNotRequired = shouldRequestUserActionNotRequired(mode),
                     installerPackageName = access.installerPackageName,
                     abiOverride = abiOverride,
@@ -268,6 +277,7 @@ internal class AndroidInstallRepositoryImpl(
     private fun createSessionParams(
         request: InstallRequest,
         mode: InstallerMode,
+        options: InstallOptions,
         userActionNotRequired: Boolean,
         installerPackageName: String,
         abiOverride: String?,
@@ -303,7 +313,7 @@ internal class AndroidInstallRepositoryImpl(
                 setInstallerPackageName(installerPackageName)
             }
             val privileged = mode == InstallerMode.ROOT || mode == InstallerMode.SHIZUKU
-            runCatching { applyInstallFlags(privileged = privileged) }
+            runCatching { applyInstallFlags(privileged = privileged, options = options) }
             if (!abiOverride.isNullOrBlank()) {
                 runCatching { applyAbiOverride(abiOverride) }
             }
@@ -311,24 +321,26 @@ internal class AndroidInstallRepositoryImpl(
 
     private companion object {
         const val PROGRESS_STEP_BYTES = 1024L * 1024L
-        const val MAX_CONCURRENT_REMOTE_STAGING = 6
-        const val MAX_CONCURRENT_SESSION_WRITES = 4
     }
 }
 
 @SuppressLint("DiscouragedPrivateApi")
-private fun PackageInstaller.SessionParams.applyInstallFlags(privileged: Boolean) {
+private fun PackageInstaller.SessionParams.applyInstallFlags(
+    privileged: Boolean,
+    options: InstallOptions,
+) {
     val installFlagsField = PackageInstaller.SessionParams::class.java
         .getDeclaredField("installFlags")
         .apply { isAccessible = true }
     var flags = installFlagsField.getInt(this) or INSTALL_REPLACE_EXISTING
     if (privileged) {
-        flags = flags or
-            INSTALL_ALLOW_TEST or
-            INSTALL_REQUEST_DOWNGRADE or
-            INSTALL_DISABLE_VERIFICATION or
-            INSTALL_ALLOW_DOWNGRADE
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (options.allowTestOnly) flags = flags or INSTALL_ALLOW_TEST
+        if (options.installAllUsers) flags = flags or INSTALL_ALL_USERS
+        if (options.allowDowngrade) flags = flags or INSTALL_REQUEST_DOWNGRADE or INSTALL_ALLOW_DOWNGRADE
+        if (options.grantAllPermissions) flags = flags or INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS
+        if (options.dontKillApp) flags = flags or INSTALL_DONT_KILL_APP
+        if (options.disableVerification) flags = flags or INSTALL_DISABLE_VERIFICATION
+        if (options.bypassLowTargetSdk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             flags = flags or INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK
         }
     }
@@ -345,7 +357,10 @@ private fun PackageInstaller.SessionParams.applyAbiOverride(abi: String) {
 
 private const val INSTALL_REPLACE_EXISTING = 0x00000002
 private const val INSTALL_ALLOW_TEST = 0x00000004
+private const val INSTALL_ALL_USERS = 0x00000040
 private const val INSTALL_REQUEST_DOWNGRADE = 0x00000080
+private const val INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS = 0x00000100
+private const val INSTALL_DONT_KILL_APP = 0x00001000
 private const val INSTALL_DISABLE_VERIFICATION = 0x00080000
 private const val INSTALL_ALLOW_DOWNGRADE = 0x00100000
 private const val INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK = 0x01000000

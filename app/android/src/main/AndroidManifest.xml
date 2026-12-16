@@ -253,10 +253,10 @@
 
         <activity
             android:name=".install.ExternalInstallActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/silent_install_label"
-            android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/AppTheme.Translucent">
             <intent-filter>

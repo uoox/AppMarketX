@@ -37,11 +37,13 @@ internal class RootBinderBridge(
     private class SharedDaemon(
         val manager: IBinder,
         val process: Process,
+        val deathRecipient: IBinder.DeathRecipient,
     ) {
         fun isHealthy(): Boolean =
             process.isAlive && manager.isBinderAlive && runCatching { manager.pingBinder() }.getOrDefault(false)
 
         fun shutdown() {
+            runCatching { manager.unlinkToDeath(deathRecipient, 0) }
             runCatching {
                 val data = Parcel.obtain()
                 try {
@@ -82,25 +84,104 @@ internal class RootBinderBridge(
         )
     }
 
+    suspend fun runRootShell(command: String): Pair<Int, String> = withContext(Dispatchers.IO) {
+        open().use { handle ->
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(ROOT_BRIDGE_DESCRIPTOR)
+                data.writeString(command)
+                handle.manager.transact(TRANSACTION_SHELL, data, reply, 0)
+                reply.readException()
+                val exitCode = reply.readInt()
+                val output = reply.readString().orEmpty()
+                exitCode to output
+            } finally {
+                data.recycle()
+                reply.recycle()
+            }
+        }
+    }
+
+    suspend fun disableVerificationForUid(uid: Int) {
+        open().use { handle ->
+            val pi = resolvePackageInstaller(handle)
+            pi.javaClass.getMethod("disableVerificationForUid", Int::class.javaPrimitiveType)
+                .invoke(pi, uid)
+        }
+    }
+
     suspend fun approveSession(sessionId: Int, granted: Boolean = true) {
         open().use { handle ->
-            val serviceManager = Class.forName("android.os.ServiceManager")
-            val pmBinder = serviceManager.getDeclaredMethod("getService", String::class.java)
-                .invoke(null, "package") as IBinder
-            val pmStub = Class.forName("android.content.pm.IPackageManager\$Stub")
-            val pm = pmStub.getDeclaredMethod("asInterface", IBinder::class.java)
-                .invoke(null, handle.wrap(pmBinder)) as IInterface
-            val piInterface = pm.javaClass.methods
-                .first { it.name == "getPackageInstaller" && it.parameterCount == 0 }
-                .invoke(pm) as IInterface
-            val piStub = Class.forName("android.content.pm.IPackageInstaller\$Stub")
-            val pi = piStub.getDeclaredMethod("asInterface", IBinder::class.java)
-                .invoke(null, handle.wrap(piInterface.asBinder()))
+            val pi = resolvePackageInstaller(handle)
             pi.javaClass.getMethod(
                 "setPermissionsResult",
                 Int::class.javaPrimitiveType,
                 Boolean::class.javaPrimitiveType,
             ).invoke(pi, sessionId, granted)
+        }
+    }
+
+    suspend fun uninstallPackage(packageName: String, keepData: Boolean) {
+        require(PACKAGE_NAME_REGEX.matches(packageName)) { "Invalid package name: $packageName" }
+        val keepFlag = if (keepData) "-k " else ""
+        val (code, output) = runRootShell("pm uninstall ${keepFlag}--user current $packageName")
+        if (code != 0) {
+            error(output.ifBlank { "Uninstall failed ($code)" })
+        }
+    }
+
+    suspend fun clearCache(packageName: String) {
+        require(PACKAGE_NAME_REGEX.matches(packageName)) { "Invalid package name: $packageName" }
+        val (code, _) = runRootShell("pm clear --cache-only --user current $packageName")
+        if (code != 0) {
+            val (rmCode, output) = runRootShell(
+                "rm -rf /data/user/0/$packageName/cache/* /data/user/0/$packageName/code_cache/* /sdcard/Android/data/$packageName/cache/*"
+            )
+            if (rmCode != 0) {
+                error(output.ifBlank { "Clear cache failed ($rmCode)" })
+            }
+        }
+    }
+
+    suspend fun compilePackage(packageName: String, filter: String) {
+        require(PACKAGE_NAME_REGEX.matches(packageName)) { "Invalid package name: $packageName" }
+        require(filter in ALLOWED_DEXOPT_FILTERS) { "Invalid dexopt filter: $filter" }
+        val (code, output) = runRootShell("cmd package compile -m $filter -f $packageName")
+        if (code != 0) {
+            error(output.ifBlank { "Compile failed ($code)" })
+        }
+    }
+
+    private fun resolvePackageInstaller(handle: RootBinderHandle): Any {
+        val serviceManager = Class.forName("android.os.ServiceManager")
+        val pmBinder = serviceManager.getDeclaredMethod("getService", String::class.java)
+            .invoke(null, "package") as IBinder
+        val pmStub = Class.forName("android.content.pm.IPackageManager\$Stub")
+        val pm = pmStub.getDeclaredMethod("asInterface", IBinder::class.java)
+            .invoke(null, handle.wrap(pmBinder)) as IInterface
+        val piInterface = pm.javaClass.methods
+            .first { it.name == "getPackageInstaller" && it.parameterCount == 0 }
+            .invoke(pm) as IInterface
+        val piStub = Class.forName("android.content.pm.IPackageInstaller\$Stub")
+        return requireNotNull(
+            piStub.getDeclaredMethod("asInterface", IBinder::class.java)
+                .invoke(null, handle.wrap(piInterface.asBinder()))
+        )
+    }
+
+    private fun invalidateDead(manager: IBinder) {
+        reaperScope.launch {
+            mutex.withLock {
+                val current = activeDaemon
+                if (current != null && current.manager === manager) {
+                    idleReapJob?.cancel()
+                    idleReapJob = null
+                    activeDaemon = null
+                    activeLeases = 0
+                    current.shutdown()
+                }
+            }
         }
     }
 
@@ -150,7 +231,9 @@ internal class RootBinderBridge(
         return try {
             process = startRootProcess(token, result)
             val manager = withTimeout(15_000L.milliseconds) { result.await() }
-            SharedDaemon(manager, process)
+            val recipient = IBinder.DeathRecipient { invalidateDead(manager) }
+            runCatching { manager.linkToDeath(recipient, 0) }
+            SharedDaemon(manager, process, recipient)
         } catch (error: TimeoutCancellationException) {
             process?.destroy()
             throw InstallPipelineException(
@@ -223,11 +306,13 @@ internal class RootBinderBridge(
 
     private companion object {
         const val IDLE_KEEPALIVE_MS = 90_000L
+        val PACKAGE_NAME_REGEX = Regex("^[A-Za-z0-9._]+$")
+        val ALLOWED_DEXOPT_FILTERS = setOf("verify", "speed-profile", "speed")
     }
 }
 
 internal class RootBinderHandle(
-    private val manager: IBinder,
+    val manager: IBinder,
     private val onRelease: () -> Unit,
 ) : Closeable {
     private val closed = AtomicBoolean(false)
@@ -273,6 +358,7 @@ private class RootBinderProxy(
 internal const val ROOT_BRIDGE_DESCRIPTOR = "top.app.market.install.IRootBinderBridge"
 internal const val TRANSACTION_PROXY = IBinder.FIRST_CALL_TRANSACTION
 internal const val TRANSACTION_EXIT = IBinder.FIRST_CALL_TRANSACTION + 1
+internal const val TRANSACTION_SHELL = IBinder.FIRST_CALL_TRANSACTION + 2
 internal const val ACTION_ROOT_BRIDGE_READY = "top.app.market.action.ROOT_BRIDGE_READY"
 internal const val EXTRA_TOKEN = "root_bridge_token"
 internal const val EXTRA_BINDER = "root_bridge_binder"

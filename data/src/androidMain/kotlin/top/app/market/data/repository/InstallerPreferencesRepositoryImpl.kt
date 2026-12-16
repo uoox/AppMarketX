@@ -7,6 +7,8 @@ import top.app.market.data.install.HyperOsFocusCapability
 import top.app.market.data.local.PreferenceChanges
 import top.app.market.data.local.PreferencesDataSource
 import top.app.market.data.local.preferences.InstallerPreferenceKeys
+import top.app.market.domain.model.install.InstallOptions
+import top.app.market.domain.model.installer.DexoptMode
 import top.app.market.domain.model.installer.InstallerAttributionMode
 import top.app.market.domain.model.installer.InstallerFallbackMode
 import top.app.market.domain.model.installer.InstallerMode
@@ -120,6 +122,83 @@ internal class InstallerPreferencesRepositoryImpl(
 
     override suspend fun setAttributionCustomPackage(packageName: String) {
         preferences.put(InstallerPreferenceKeys.AttributionCustomPackage, packageName)
+    }
+
+    override suspend fun externalSilentInstall(): Boolean =
+        preferences.read(InstallerPreferenceKeys.ExternalSilentInstall)
+
+    override suspend fun setExternalSilentInstall(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.ExternalSilentInstall, enabled)
+    }
+
+    override suspend fun externalConfirmOnMismatch(): Boolean =
+        preferences.read(InstallerPreferenceKeys.ExternalConfirmOnMismatch)
+
+    override suspend fun setExternalConfirmOnMismatch(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.ExternalConfirmOnMismatch, enabled)
+    }
+
+    override suspend fun autoApproveConfirmSessions(): Boolean =
+        preferences.read(InstallerPreferenceKeys.AutoApproveConfirmSessions)
+
+    override suspend fun setAutoApproveConfirmSessions(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.AutoApproveConfirmSessions, enabled)
+    }
+
+    override suspend fun installOptions(): InstallOptions = InstallOptions(
+        disableVerification = preferences.read(InstallerPreferenceKeys.DisableVerification),
+        allowDowngrade = preferences.read(InstallerPreferenceKeys.AllowDowngrade),
+        allowTestOnly = preferences.read(InstallerPreferenceKeys.AllowTestOnly),
+        bypassLowTargetSdk = preferences.read(InstallerPreferenceKeys.BypassLowTargetSdk),
+        grantAllPermissions = preferences.read(InstallerPreferenceKeys.GrantAllPermissions),
+        dontKillApp = preferences.read(InstallerPreferenceKeys.DontKillApp),
+        installAllUsers = preferences.read(InstallerPreferenceKeys.InstallAllUsers),
+        smartAbiOverride = preferences.read(InstallerPreferenceKeys.SmartAbiOverride),
+    )
+
+    override suspend fun setInstallOptions(options: InstallOptions) {
+        preferences.update(
+            InstallerPreferenceKeys.DisableVerification.namespace,
+            PreferenceChanges(
+                booleans = mapOf(
+                    InstallerPreferenceKeys.DisableVerification to options.disableVerification,
+                    InstallerPreferenceKeys.AllowDowngrade to options.allowDowngrade,
+                    InstallerPreferenceKeys.AllowTestOnly to options.allowTestOnly,
+                    InstallerPreferenceKeys.BypassLowTargetSdk to options.bypassLowTargetSdk,
+                    InstallerPreferenceKeys.GrantAllPermissions to options.grantAllPermissions,
+                    InstallerPreferenceKeys.DontKillApp to options.dontKillApp,
+                    InstallerPreferenceKeys.InstallAllUsers to options.installAllUsers,
+                    InstallerPreferenceKeys.SmartAbiOverride to options.smartAbiOverride,
+                )
+            ),
+        )
+    }
+
+    override suspend fun dexoptMode(): DexoptMode =
+        DexoptMode.fromKey(preferences.read(InstallerPreferenceKeys.DexoptModeKey))
+
+    override suspend fun setDexoptMode(mode: DexoptMode) {
+        preferences.put(InstallerPreferenceKeys.DexoptModeKey, mode.key)
+    }
+
+    override suspend fun maxConcurrentDownloads(): Int =
+        preferences.read(InstallerPreferenceKeys.MaxConcurrentDownloads)
+            ?.toIntOrNull()
+            ?.coerceIn(1, 8)
+            ?: InstallerPreferencesRepository.DEFAULT_CONCURRENT_DOWNLOADS
+
+    override suspend fun setMaxConcurrentDownloads(count: Int) {
+        preferences.put(InstallerPreferenceKeys.MaxConcurrentDownloads, count.coerceIn(1, 8).toString())
+    }
+
+    override suspend fun maxConcurrentInstalls(): Int =
+        preferences.read(InstallerPreferenceKeys.MaxConcurrentInstalls)
+            ?.toIntOrNull()
+            ?.coerceIn(1, 6)
+            ?: InstallerPreferencesRepository.DEFAULT_CONCURRENT_INSTALLS
+
+    override suspend fun setMaxConcurrentInstalls(count: Int) {
+        preferences.put(InstallerPreferenceKeys.MaxConcurrentInstalls, count.coerceIn(1, 6).toString())
     }
 
     private suspend fun migrateSavePreference() = migrationMutex.withLock {

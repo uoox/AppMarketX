@@ -62,6 +62,27 @@ class AndroidUiPlatform(
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 
+    override fun pickLocalPackages(): Boolean = permissions.launchLocalPackagePicker()
+
+    override fun openPackageAppInfo(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    override fun openDefaultAppsSettings(): Boolean {
+        val intents = listOf(
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS),
+        )
+        return intents.any { intent ->
+            runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+    }
+
     override fun showToast(message: String) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()

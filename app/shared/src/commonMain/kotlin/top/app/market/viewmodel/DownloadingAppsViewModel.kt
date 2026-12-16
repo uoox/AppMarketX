@@ -27,6 +27,10 @@ class DownloadingAppsViewModel(
 
     /** 任务记录里的下载地址可能已过期，恢复前重新拉取元数据；同版本任务会复用暂存数据续传。 */
     fun resume(state: DownloadState) {
+        if (state.appId == 0L && state.source == null) {
+            downloads.retryLocal(state.packageName)
+            return
+        }
         if (!pendingResumes.add(state.packageName)) return
         viewModelScope.launch {
             try {
@@ -48,6 +52,7 @@ class DownloadingAppsViewModel(
 
     fun installDownloaded(packageName: String) = downloads.install(packageName)
     fun pause(packageName: String) = downloads.cancel(packageName)
+    fun remove(packageName: String) = downloads.clear(packageName)
 
     private fun DownloadState.toAppInfo(source: AppSource) = MarketAppInfo(
         appId = appId,

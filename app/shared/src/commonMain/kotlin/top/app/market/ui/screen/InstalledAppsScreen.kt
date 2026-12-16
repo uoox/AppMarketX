@@ -44,9 +44,17 @@ import top.app.market.domain.model.market.AppSource
 import top.app.market.platform.UiPlatform
 import top.app.market.platform.installedAppIconUri
 import top.app.market.resources.Res
+import top.app.market.resources.app_action_clear_cache
+import top.app.market.resources.app_action_extract_apk
+import top.app.market.resources.app_action_silent_uninstall
+import top.app.market.resources.app_action_system_info
+import top.app.market.resources.app_action_uninstall_keep_data
 import top.app.market.resources.app_list_permission_refresh_hint
 import top.app.market.resources.app_list_permission_required
+import top.app.market.resources.app_silent_uninstall_confirm
+import top.app.market.resources.app_silent_uninstall_keep_data_confirm
 import top.app.market.resources.cancel
+import top.app.market.resources.confirm
 import top.app.market.resources.copy_package_name
 import top.app.market.resources.go_to_settings
 import top.app.market.resources.installed_apps
@@ -70,6 +78,7 @@ import top.app.market.ui.component.MarketEmptyState
 import top.app.market.ui.component.MarketScaffold
 import top.app.market.ui.component.PageHorizontalPadding
 import top.app.market.ui.component.PageVerticalPadding
+import top.app.market.ui.component.blur.panelBlur
 import top.app.market.viewmodel.InstalledAppsViewModel
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardListGroup
@@ -83,8 +92,13 @@ import io.github.suqi8.coui.kmp.basic.TopAppBarSearchBar
 import io.github.suqi8.coui.kmp.basic.rememberTopAppBarSearchState
 import io.github.suqi8.coui.kmp.basic.topAppBarSearchContent
 import io.github.suqi8.coui.kmp.basic.topAppBarSearchResults
+import io.github.suqi8.coui.kmp.blur.MaterialBlurDefaults
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.More
+import io.github.suqi8.coui.kmp.layout.DialogButtonBar
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.suqi8.coui.kmp.layout.DialogDefaults
+import io.github.suqi8.coui.kmp.overlay.OverlayDialog
 import io.github.suqi8.coui.kmp.overlay.OverlayListPopup
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -93,6 +107,11 @@ import io.github.suqi8.coui.kmp.utils.rememberCOUIFlingBehavior
 import io.github.suqi8.coui.kmp.utils.scrollEndHaptic
 
 private enum class InstalledAppsContent { Loading, PermissionRequired, Error, List }
+
+private data class PendingSilentUninstall(
+    val pkg: InstalledPackage,
+    val keepData: Boolean,
+)
 
 @Composable
 fun InstalledAppsScreen(
@@ -104,6 +123,11 @@ fun InstalledAppsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val copiedToast = stringResource(Res.string.package_name_copied)
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var pendingUninstall by remember { mutableStateOf<PendingSilentUninstall?>(null) }
+    var retainedUninstall by remember { mutableStateOf<PendingSilentUninstall?>(null) }
+    LaunchedEffect(pendingUninstall) {
+        if (pendingUninstall != null) retainedUninstall = pendingUninstall
+    }
     val searchActive = searchExpanded && !state.appListPermissionRequired
     val searchState = rememberTopAppBarSearchState(active = searchActive)
     val focusManager = LocalFocusManager.current
@@ -269,9 +293,16 @@ fun InstalledAppsScreen(
                                         ) {
                                             InstalledAppRow(
                                                 pkg = pkg,
+                                                toolsSupported = state.toolsSupported,
                                                 onOpenDetail = { onOpenDetail(pkg, state.preferredSource) },
                                                 onOpenApp = { viewModel.openApp(pkg) },
                                                 onCopyPackageName = { viewModel.copyPackageName(pkg, copiedToast) },
+                                                onExtractApk = { viewModel.extractApk(pkg) },
+                                                onClearCache = { viewModel.clearCache(pkg) },
+                                                onOpenSystemInfo = { uiPlatform.openPackageAppInfo(pkg.packageName) },
+                                                onSilentUninstall = { keepData ->
+                                                    pendingUninstall = PendingSilentUninstall(pkg, keepData)
+                                                },
                                                 onUninstall = { viewModel.uninstallApp(pkg) },
                                             )
                                         }
@@ -321,9 +352,16 @@ fun InstalledAppsScreen(
                                         ) {
                                             InstalledAppRow(
                                                 pkg = pkg,
+                                                toolsSupported = state.toolsSupported,
                                                 onOpenDetail = { onOpenDetail(pkg, state.preferredSource) },
                                                 onOpenApp = { viewModel.openApp(pkg) },
                                                 onCopyPackageName = { viewModel.copyPackageName(pkg, copiedToast) },
+                                                onExtractApk = { viewModel.extractApk(pkg) },
+                                                onClearCache = { viewModel.clearCache(pkg) },
+                                                onOpenSystemInfo = { uiPlatform.openPackageAppInfo(pkg.packageName) },
+                                                onSilentUninstall = { keepData ->
+                                                    pendingUninstall = PendingSilentUninstall(pkg, keepData)
+                                                },
                                                 onUninstall = { viewModel.uninstallApp(pkg) },
                                             )
                                         }
@@ -339,15 +377,57 @@ fun InstalledAppsScreen(
                 }
             }
         }
+        val blur = panelBlur(MaterialBlurDefaults::dialog)
+        val displayTarget = pendingUninstall ?: retainedUninstall
+        if (displayTarget != null) {
+            val targetLabel = displayTarget.pkg.displayName.ifBlank { displayTarget.pkg.packageName }
+            OverlayDialog(
+                show = pendingUninstall != null,
+                title = stringResource(
+                    if (displayTarget.keepData) Res.string.app_action_uninstall_keep_data
+                    else Res.string.app_action_silent_uninstall
+                ),
+                summary = stringResource(
+                    if (displayTarget.keepData) Res.string.app_silent_uninstall_keep_data_confirm
+                    else Res.string.app_silent_uninstall_confirm,
+                    targetLabel,
+                ),
+                backgroundModifier = blur?.backgroundModifier ?: Modifier,
+                backgroundColor = blur?.backgroundColor ?: DialogDefaults.backgroundColor(),
+                materialStroke = blur != null,
+                onDismissRequest = { pendingUninstall = null },
+            ) {
+                DialogButtonBar(
+                    negative = DialogButtonBarAction(
+                        text = stringResource(Res.string.cancel),
+                        onClick = { pendingUninstall = null },
+                    ),
+                    positive = null,
+                    neutral = DialogButtonBarAction(
+                        text = stringResource(Res.string.confirm),
+                        onClick = {
+                            val current = pendingUninstall
+                            pendingUninstall = null
+                            if (current != null) viewModel.silentUninstall(current.pkg, current.keepData)
+                        },
+                    ),
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun InstalledAppRow(
     pkg: InstalledPackage,
+    toolsSupported: Boolean,
     onOpenDetail: () -> Unit,
     onOpenApp: () -> Unit,
     onCopyPackageName: () -> Unit,
+    onExtractApk: () -> Unit,
+    onClearCache: () -> Unit,
+    onOpenSystemInfo: () -> Unit,
+    onSilentUninstall: (Boolean) -> Unit,
     onUninstall: () -> Unit,
 ) {
     val label = pkg.displayName.ifBlank { pkg.packageName }
@@ -420,42 +500,44 @@ private fun InstalledAppRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
+            val openLabel = stringResource(Res.string.open)
+            val copyLabel = stringResource(Res.string.copy_package_name)
+            val extractLabel = stringResource(Res.string.app_action_extract_apk)
+            val clearCacheLabel = stringResource(Res.string.app_action_clear_cache)
+            val sysInfoLabel = stringResource(Res.string.app_action_system_info)
+            val silentUninstallLabel = stringResource(Res.string.app_action_silent_uninstall)
+            val keepDataUninstallLabel = stringResource(Res.string.app_action_uninstall_keep_data)
+            val uninstallLabel = stringResource(Res.string.uninstall)
+            val menuItems = buildList<Pair<String, () -> Unit>> {
+                add(openLabel to onOpenApp)
+                add(copyLabel to onCopyPackageName)
+                if (toolsSupported) {
+                    add(extractLabel to onExtractApk)
+                    add(clearCacheLabel to onClearCache)
+                    add(sysInfoLabel to onOpenSystemInfo)
+                    add(silentUninstallLabel to { onSilentUninstall(false) })
+                    add(keepDataUninstallLabel to { onSilentUninstall(true) })
+                }
+                add(uninstallLabel to onUninstall)
+            }
             OverlayListPopup(
                 show = showMenu,
                 alignment = PopupPositionProvider.Align.End,
                 onDismissRequest = { showMenu = false },
             ) {
                 ListPopupColumn {
-                    DropdownImpl(
-                        text = stringResource(Res.string.open),
-                        optionSize = 3,
-                        isSelected = false,
-                        index = 0,
-                        onSelectedIndexChange = {
-                            showMenu = false
-                            onOpenApp()
-                        },
-                    )
-                    DropdownImpl(
-                        text = stringResource(Res.string.copy_package_name),
-                        optionSize = 3,
-                        isSelected = false,
-                        index = 1,
-                        onSelectedIndexChange = {
-                            showMenu = false
-                            onCopyPackageName()
-                        },
-                    )
-                    DropdownImpl(
-                        text = stringResource(Res.string.uninstall),
-                        optionSize = 3,
-                        isSelected = false,
-                        index = 2,
-                        onSelectedIndexChange = {
-                            showMenu = false
-                            onUninstall()
-                        },
-                    )
+                    menuItems.forEachIndexed { index, (title, action) ->
+                        DropdownImpl(
+                            text = title,
+                            optionSize = menuItems.size,
+                            isSelected = false,
+                            index = index,
+                            onSelectedIndexChange = {
+                                showMenu = false
+                                action()
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -111,6 +111,9 @@ fun App(
     val newRelease by appUpdateViewModel.newRelease.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     LaunchedEffect(Unit) {
+        appUpdateViewModel.checkForUpdate(misc.VersionInfo.VERSION_NAME, manual = false)
+    }
+    LaunchedEffect(Unit) {
         downloads.deltaFallbacks.collect { fallback ->
             if (!installerPrefs.deltaFallbackNoticeEnabled()) return@collect
             uiPlatform.showToast(

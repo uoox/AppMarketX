@@ -59,6 +59,7 @@ import top.app.market.resources.expand_change_log
 import top.app.market.resources.go_to_settings
 import top.app.market.resources.ignore_once
 import top.app.market.resources.ignore_permanent
+import top.app.market.resources.install_queue_action
 import top.app.market.resources.nav_updates
 import top.app.market.resources.no_change_log
 import top.app.market.resources.no_updates
@@ -72,6 +73,7 @@ import top.app.market.resources.version_transition_label
 import top.app.market.ui.component.AppActionButton
 import top.app.market.ui.component.AppButton
 import top.app.market.ui.component.AppIcon
+import top.app.market.ui.component.AppTextButton
 import top.app.market.ui.component.CardSegmentContainer
 import top.app.market.ui.component.CouiVerticalScrollBar
 import top.app.market.ui.component.LoadingBox
@@ -108,6 +110,7 @@ fun UpdatesTab(
     bottomPadding: Dp,
     onOpenDetail: (MarketAppInfo) -> Unit,
     isCurrentPage: Boolean = true,
+    onOpenDownloads: () -> Unit = {},
 ) {
     val uiPlatform = koinInject<UiPlatform>()
     val preloadManager = koinInject<AppDetailPreloadManager>()
@@ -132,6 +135,17 @@ fun UpdatesTab(
 
     MainTabScaffold(
         title = stringResource(Res.string.nav_updates),
+        actions = {
+            val activeCount = downloadStates.value.size
+            if (activeCount > 0) {
+                AppTextButton(
+                    text = stringResource(Res.string.install_queue_action, activeCount),
+                    onClick = onOpenDownloads,
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        },
     ) { topPadding, backdropModifier, scrollBehavior ->
         val listPadding = PaddingValues(
             start = PageHorizontalPadding,

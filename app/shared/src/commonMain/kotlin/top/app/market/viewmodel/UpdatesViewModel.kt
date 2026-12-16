@@ -20,6 +20,7 @@ import top.app.market.resources.Res
 import top.app.market.resources.update_system_app_standard_hint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,11 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 
 @Immutable
@@ -98,6 +104,8 @@ class UpdatesViewModel(
             .stateIn(viewModelScope, SharingStarted.Eagerly, UpdatesUiState(loading = true))
 
     private val pendingDownloads = mutableSetOf<String>()
+    private val pendingDownloadsMutex = Mutex()
+    private val downloadMetaSlots = Semaphore(6)
     private var initialCheckStarted = false
     private var checkJob: kotlinx.coroutines.Job? = null
 
@@ -224,16 +232,21 @@ class UpdatesViewModel(
     }
 
     private fun startDownload(app: MarketAppInfo) {
-        if (!pendingDownloads.add(app.packageName)) return
         viewModelScope.launch {
+            val added = pendingDownloadsMutex.withLock { pendingDownloads.add(app.packageName) }
+            if (!added) return@launch
             try {
-                runCatchingCancellable {
-                    sources.downloadUpdateMeta(app.source, app)
+                downloadMetaSlots.withPermit {
+                    runCatchingCancellable {
+                        sources.downloadUpdateMeta(app.source, app)
+                    }
                 }
                     .onSuccess { downloads.start(it) }
                     .onFailure { uiPlatform.showToast(it.message ?: "Download failed") }
             } finally {
-                pendingDownloads.remove(app.packageName)
+                withContext(NonCancellable) {
+                    pendingDownloadsMutex.withLock { pendingDownloads.remove(app.packageName) }
+                }
             }
         }
     }

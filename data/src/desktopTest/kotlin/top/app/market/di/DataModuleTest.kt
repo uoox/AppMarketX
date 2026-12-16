@@ -10,6 +10,7 @@ import top.app.market.domain.repository.MarketRepository
 import top.app.market.domain.repository.MarketSourceRepository
 import top.app.market.domain.repository.OppoRepository
 import top.app.market.domain.repository.PackageRepository
+import top.app.market.domain.repository.PackageToolsRepository
 import top.app.market.domain.repository.ProfileRepository
 import top.app.market.domain.repository.SavedPackageRepository
 import top.app.market.domain.repository.SearchHistoryRepository
@@ -38,6 +39,7 @@ class DataModuleTest {
                 assertNotNull(get<MarketRepository>())
                 assertNotNull(get<MarketSourceRepository>())
                 assertNotNull(get<PackageRepository>())
+                assertNotNull(get<PackageToolsRepository>())
                 assertNotNull(get<ProfileRepository>())
                 assertNotNull(get<SavedPackageRepository>())
                 assertNotNull(get<SearchHistoryRepository>())

@@ -2,6 +2,7 @@
 
 import android.content.IntentSender
 import android.os.ParcelFileDescriptor
+import top.app.market.domain.model.install.InstallOptions
 
 interface InstallTaskLauncher {
     fun start(taskId: String)
@@ -25,6 +26,7 @@ interface ExternalPackageInstallLauncher {
         versionName: String,
         versionCode: Long,
         artifacts: List<ExternalStagedArtifact>,
+        optionsOverride: InstallOptions? = null,
     )
 }
 
@@ -33,8 +35,48 @@ data class OpenedExternalSource(
     val nameHint: String?,
 )
 
+data class InspectedExternalApp(
+    val packageName: String,
+    val displayName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val installedVersionName: String?,
+    val installedVersionCode: Long?,
+    val totalSizeBytes: Long,
+    val splitCount: Int,
+    val minSdk: Int,
+    val targetSdk: Int,
+    val abiSummary: String,
+    val abiOverride: String?,
+    val signatureSha256: String?,
+    val installedSignatureSha256: String?,
+    val signatureMatches: Boolean?,
+    val iconPath: String?,
+) {
+    val isInstalled: Boolean get() = installedVersionCode != null
+    val isDowngrade: Boolean get() = installedVersionCode != null && versionCode > 0L && versionCode < installedVersionCode
+    val isReinstall: Boolean get() = installedVersionCode != null && versionCode > 0L && versionCode == installedVersionCode
+    val hasSignatureMismatch: Boolean get() = signatureMatches == false
+}
+
+data class InspectedExternalBatch(
+    val batchId: String,
+    val apps: List<InspectedExternalApp>,
+) {
+    val hasRisk: Boolean get() = apps.any { it.hasSignatureMismatch || it.isDowngrade }
+}
+
 interface ExternalPackageHandler {
     fun submitSources(sources: List<OpenedExternalSource>)
+    suspend fun inspectSources(sources: List<OpenedExternalSource>): Result<InspectedExternalBatch>
+    suspend fun commitBatch(
+        batchId: String,
+        selectedPackageNames: Set<String>,
+        options: InstallOptions?,
+        uninstallMismatched: Boolean = false,
+        silentToast: Boolean = true,
+    ): Int
+    fun discardBatch(batchId: String)
     fun approveConfirmSession(sessionId: Int)
 }
 

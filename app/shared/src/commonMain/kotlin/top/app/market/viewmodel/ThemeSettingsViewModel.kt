@@ -23,7 +23,7 @@ data class ThemeSettingsUiState(
     val enableNavigationBadge: Boolean = true,
     val enablePredictiveBack: Boolean = false,
     val pageScale: Float = 1f,
-    val enabledTabs: Set<String> = setOf("today", "updates", "search"),
+    val enabledTabs: Set<String> = setOf("updates", "search"),
     val colorMode: ThemeColorMode = ThemeColorMode.SYSTEM,
     val colorSource: ThemeColorSource = ThemeColorSource.DEFAULT,
     val seedColor: Long? = null,

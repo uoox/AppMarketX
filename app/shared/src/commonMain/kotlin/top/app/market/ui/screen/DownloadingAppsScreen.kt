@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -38,6 +39,7 @@ import top.app.market.resources.downloading_apps
 import top.app.market.resources.downloading_apps_empty
 import top.app.market.resources.downloading_short
 import top.app.market.resources.installing_short
+import top.app.market.resources.remove_task
 import top.app.market.resources.waiting_install_confirmation
 import top.app.market.ui.component.AppActionButton
 import top.app.market.ui.component.AppIcon
@@ -50,7 +52,11 @@ import top.app.market.ui.model.AppActionKind
 import top.app.market.ui.util.appDisplayName
 import top.app.market.viewmodel.DownloadingAppsViewModel
 import org.jetbrains.compose.resources.stringResource
+import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Delete
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.overScrollVertical
 import io.github.suqi8.coui.kmp.utils.rememberCOUIFlingBehavior
@@ -112,6 +118,7 @@ fun DownloadingAppsScreen(
                                 onResume = { viewModel.resume(state) },
                                 onInstallDownloaded = viewModel::installDownloaded,
                                 onCancel = viewModel::pause,
+                                onRemove = { viewModel.remove(state.packageName) },
                             )
                         }
                     }
@@ -136,6 +143,7 @@ private fun DownloadingAppRow(
     onResume: () -> Unit,
     onInstallDownloaded: (String) -> Unit,
     onCancel: (String) -> Unit,
+    onRemove: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -165,6 +173,20 @@ private fun DownloadingAppRow(
                 style = COUITheme.textStyles.bodyM,
                 color = COUITheme.colorScheme.labelSecondaryVariant,
             )
+        }
+        if (state.phase == DownloadPhase.FAILED || state.phase == DownloadPhase.PAUSED) {
+            IconButton(
+                onClick = onRemove,
+                minWidth = 34.dp,
+                minHeight = 34.dp,
+            ) {
+                Icon(
+                    imageVector = COUIIcons.Delete,
+                    contentDescription = stringResource(Res.string.remove_task),
+                    tint = COUITheme.colorScheme.labelTertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
         AppActionButton(
             packageName = state.packageName,

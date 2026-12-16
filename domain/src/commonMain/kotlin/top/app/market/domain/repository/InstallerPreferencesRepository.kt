@@ -1,5 +1,7 @@
 package top.app.market.domain.repository
 
+import top.app.market.domain.model.install.InstallOptions
+import top.app.market.domain.model.installer.DexoptMode
 import top.app.market.domain.model.installer.InstallerAttributionMode
 import top.app.market.domain.model.installer.InstallerFallbackMode
 import top.app.market.domain.model.installer.InstallerMode
@@ -43,4 +45,29 @@ interface InstallerPreferencesRepository {
     suspend fun setAttributionMode(mode: InstallerAttributionMode)
     suspend fun attributionCustomPackage(): String
     suspend fun setAttributionCustomPackage(packageName: String)
+
+    suspend fun externalSilentInstall(): Boolean = true
+    suspend fun setExternalSilentInstall(enabled: Boolean) {}
+    suspend fun externalConfirmOnMismatch(): Boolean = true
+    suspend fun setExternalConfirmOnMismatch(enabled: Boolean) {}
+    suspend fun autoApproveConfirmSessions(): Boolean = true
+    suspend fun setAutoApproveConfirmSessions(enabled: Boolean) {}
+
+    suspend fun installOptions(): InstallOptions = InstallOptions()
+    suspend fun setInstallOptions(options: InstallOptions) {}
+
+    suspend fun dexoptMode(): DexoptMode = DexoptMode.OFF
+    suspend fun setDexoptMode(mode: DexoptMode) {}
+
+    suspend fun maxConcurrentDownloads(): Int = DEFAULT_CONCURRENT_DOWNLOADS
+    suspend fun setMaxConcurrentDownloads(count: Int) {}
+    suspend fun maxConcurrentInstalls(): Int = DEFAULT_CONCURRENT_INSTALLS
+    suspend fun setMaxConcurrentInstalls(count: Int) {}
+
+    companion object {
+        const val DEFAULT_CONCURRENT_DOWNLOADS = 6
+        const val DEFAULT_CONCURRENT_INSTALLS = 4
+        val DOWNLOAD_CONCURRENCY_OPTIONS = listOf(1, 2, 3, 4, 6, 8)
+        val INSTALL_CONCURRENCY_OPTIONS = listOf(1, 2, 3, 4, 6)
+    }
 }

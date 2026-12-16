@@ -67,6 +67,15 @@ private class RootTransactionServer : Binder() {
             Process.killProcess(Process.myPid())
             return true
         }
+        if (code == TRANSACTION_SHELL) {
+            data.enforceInterface(ROOT_BRIDGE_DESCRIPTOR)
+            val command = data.readString().orEmpty()
+            val (exitCode, output) = runShell(command)
+            reply?.writeNoException()
+            reply?.writeInt(exitCode)
+            reply?.writeString(output)
+            return true
+        }
         if (code != TRANSACTION_PROXY) return super.onTransact(code, data, reply, flags)
 
         data.enforceInterface(ROOT_BRIDGE_DESCRIPTOR)
@@ -82,5 +91,41 @@ private class RootTransactionServer : Binder() {
             restoreCallingIdentity(identity)
             targetData.recycle()
         }
+    }
+
+    private fun runShell(command: String): Pair<Int, String> {
+        val process = ProcessBuilder("/system/bin/sh", "-c", command)
+            .redirectErrorStream(true)
+            .start()
+        val output = StringBuilder()
+        val reader = Thread({
+            runCatching {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        if (output.length < 8192) {
+                            synchronized(output) {
+                                if (output.length < 8192) {
+                                    if (output.isNotEmpty()) output.append('\n')
+                                    output.append(line)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }, "RootShellReader").apply {
+            isDaemon = true
+            start()
+        }
+        val finished = process.waitFor(120L, java.util.concurrent.TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            runCatching { process.inputStream.close() }
+            reader.join(500L)
+            return 124 to "Command timed out"
+        }
+        reader.join(2_000L)
+        val text = synchronized(output) { output.toString().trim() }
+        return process.exitValue() to text
     }
 }

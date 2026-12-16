@@ -15,6 +15,7 @@ class AndroidPermissionCoordinator(private val context: Context) {
     private var pendingInstalledAppsResumeCheck = false
     private var notificationsLauncher: ActivityResultLauncher<String>? = null
     private var notificationsCallback: (() -> Unit)? = null
+    private var localPackagePickerLauncher: ActivityResultLauncher<Array<String>>? = null
 
     fun registerInstalledApps(launcher: ActivityResultLauncher<String>) {
         installedAppsLauncher = launcher
@@ -83,6 +84,21 @@ class AndroidPermissionCoordinator(private val context: Context) {
         val callback = notificationsCallback ?: return
         notificationsCallback = null
         callback()
+    }
+
+    fun registerLocalPackagePicker(launcher: ActivityResultLauncher<Array<String>>) {
+        localPackagePickerLauncher = launcher
+    }
+
+    fun unregisterLocalPackagePicker(launcher: ActivityResultLauncher<Array<String>>) {
+        if (localPackagePickerLauncher === launcher) {
+            localPackagePickerLauncher = null
+        }
+    }
+
+    fun launchLocalPackagePicker(): Boolean {
+        val launcher = localPackagePickerLauncher ?: return false
+        return runCatching { launcher.launch(arrayOf("*/*")) }.isSuccess
     }
 
     private fun hasPermission(permission: String): Boolean =

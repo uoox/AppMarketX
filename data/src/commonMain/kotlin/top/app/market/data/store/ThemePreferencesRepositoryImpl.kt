@@ -184,14 +184,13 @@ internal class ThemePreferencesRepositoryImpl(
         preferences.put(ThemePreferenceKeys.AmoledDark, value)
 
     private companion object {
-        val ALLOWED_TABS = setOf("updates", "search")
         val DEFAULT_TABS = setOf("updates", "search")
 
         fun parseTabs(raw: String?): Set<String> {
             if (raw.isNullOrBlank()) return DEFAULT_TABS
             val parsed = raw.split(',')
                 .map { it.trim().lowercase() }
-                .filter { it in ALLOWED_TABS }
+                .filter { it.isNotBlank() }
                 .toSet()
             return if (parsed.isEmpty()) DEFAULT_TABS else parsed
         }

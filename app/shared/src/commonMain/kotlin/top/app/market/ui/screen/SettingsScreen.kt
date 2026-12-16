@@ -37,6 +37,7 @@ import top.app.market.domain.model.theme.ThemeColorSpec
 import top.app.market.domain.model.theme.ThemePaletteStyle
 import top.app.market.domain.model.preference.HomePage
 import top.app.market.domain.repository.ThemePreferencesRepository
+import top.app.market.platform.UiPlatform
 import top.app.market.platform.isBlurSettingSupported
 import top.app.market.platform.isPredictiveBackSupported
 import top.app.market.resources.Res
@@ -62,6 +63,9 @@ import top.app.market.resources.home_page
 import top.app.market.resources.home_page_summary
 import top.app.market.resources.ignored_apps
 import top.app.market.resources.ignored_apps_summary
+import top.app.market.resources.install_local_package
+import top.app.market.resources.install_local_package_summary
+import top.app.market.resources.install_local_unavailable
 import top.app.market.resources.installer_delta_fallback_notice
 import top.app.market.resources.installer_delta_fallback_notice_summary
 import top.app.market.resources.installer_delta_update
@@ -223,6 +227,8 @@ fun SettingsTab(
     onNavigateAbout: () -> Unit,
     onNavigateTheme: () -> Unit,
 ) {
+    val uiPlatform = koinInject<UiPlatform>()
+    val localUnavailable = stringResource(Res.string.install_local_unavailable)
     val themePreferences = koinInject<ThemePreferencesRepository>()
     val enabledTabs by themePreferences.enabledTabs.collectAsStateWithLifecycle()
     val appLanguage by themePreferences.appLanguage.collectAsStateWithLifecycle()
@@ -603,6 +609,19 @@ fun SettingsTab(
                         item(key = "download-install-card") {
                             Card(modifier = Modifier.fillMaxWidth().padding(horizontal = PageHorizontalPadding)) {
                                 CardListGroup {
+                                    if (installerState.installationSupported) {
+                                        item(key = "install-local") {
+                                            ArrowPreference(
+                                                title = stringResource(Res.string.install_local_package),
+                                                summary = stringResource(Res.string.install_local_package_summary),
+                                                onClick = {
+                                                    if (!uiPlatform.pickLocalPackages()) {
+                                                        uiPlatform.showToast(localUnavailable)
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
                                     item(key = "downloading-apps") {
                                         ArrowPreference(
                                             title = stringResource(Res.string.downloading_apps),
@@ -1160,6 +1179,19 @@ private fun settingsSearchEntries(
             )
         )
         if (installerState.installationSupported) {
+            val searchUiPlatform = koinInject<UiPlatform>()
+            val searchLocalUnavailable = stringResource(Res.string.install_local_unavailable)
+            add(
+                SettingsSearchEntry.Link(
+                    title = stringResource(Res.string.install_local_package),
+                    summary = stringResource(Res.string.install_local_package_summary),
+                    onClick = {
+                        if (!searchUiPlatform.pickLocalPackages()) {
+                            searchUiPlatform.showToast(searchLocalUnavailable)
+                        }
+                    },
+                )
+            )
             add(
                 SettingsSearchEntry.Link(
                     title = stringResource(Res.string.saved_packages),
