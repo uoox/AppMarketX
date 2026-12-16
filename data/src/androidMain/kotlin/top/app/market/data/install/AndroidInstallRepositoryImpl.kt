@@ -33,7 +33,10 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 internal class AndroidInstallRepositoryImpl(
@@ -48,6 +51,8 @@ internal class AndroidInstallRepositoryImpl(
     private val thirdPartyInstaller: ThirdPartyInstallEngine,
 ) : InstallRepository {
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val remoteStageSlots = Semaphore(MAX_CONCURRENT_REMOTE_STAGING)
+    private val sessionWriteSlots = Semaphore(MAX_CONCURRENT_SESSION_WRITES)
 
     @SuppressLint("RequestInstallPackagesPolicy")
     override fun install(request: InstallRequest): Flow<InstallEvent> = channelFlow {
@@ -77,108 +82,131 @@ internal class AndroidInstallRepositoryImpl(
                 mode = InstallerMode.STANDARD
             }
             send(InstallEvent.Preparing)
-            // 第一阶段：远端 artifact 断点续传暂存；取消保留数据，恢复后继续传
-            val staged = stagingDownloader.stage(request) { completed, total ->
-                send(InstallEvent.Progress(completed, total))
-            }
-            // 第二阶段：本地数据写入安装会话；仅本地源（保存的安装包）在此阶段报进度
-            val resolvedCallerPackage = resolveCallerPackageName(request)
-            access = try {
-                backends.get(mode).open(resolvedCallerPackage)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                val failure = error.toInstallFailure()
-                val fallbackMode = preferences.fallbackMode()
-                val fallbackPackage = preferences.fallbackThirdPartyPackage()
-                val candidates = if (fallbackMode == InstallerFallbackMode.THIRD_PARTY && fallbackPackage.isNotBlank()) {
-                    runCatching { discovery.listCandidates() }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
-                val target = InstallerFallbackResolver.resolve(
-                    primaryMode = mode,
-                    failureCode = failure.code,
-                    fallbackMode = fallbackMode,
-                    fallbackThirdPartyPackage = fallbackPackage,
-                    isThirdPartyAvailable = { pkg -> candidates.any { it.packageName == pkg } },
-                ) ?: throw error
-
-                // 仅本次安装自动回退，不覆盖用户保存的 Root / Shizuku 主安装方式偏好
-                when (target) {
-                    is InstallerFallbackTarget.ThirdParty -> {
-                        debugLog("Installer") {
-                            "Privileged mode $mode unavailable (${failure.code}), falling back to ${target.packageName}"
-                        }
-                        thirdPartyInstaller.install(
-                            request = request,
-                            installerPackageName = target.packageName,
-                            preStaged = staged,
-                            resetModeOnLaunchFailure = false,
-                        ).collect { send(it) }
-                        return@channelFlow
-                    }
-
-                    InstallerFallbackTarget.Standard -> {
-                        debugLog("Installer") {
-                            "Privileged mode $mode unavailable (${failure.code}), falling back to STANDARD"
-                        }
-                        mode = InstallerMode.STANDARD
-                        backends.get(InstallerMode.STANDARD).open(resolvedCallerPackage)
+            val hasRemoteArtifacts = request.artifacts.any { it.source !is InstallSource.Local }
+            val staged = if (hasRemoteArtifacts) {
+                remoteStageSlots.withPermit {
+                    stagingDownloader.stage(request) { completed, total ->
+                        send(InstallEvent.Progress(completed, total))
                     }
                 }
+            } else {
+                stagingDownloader.stage(request) { completed, total ->
+                    send(InstallEvent.Progress(completed, total))
+                }
             }
-            pendingPackage = request.takeIf {
-                it.saveToDownloads && it.sourceSavedPackageId == null
-            }?.let { packageStore.createPending(it) }
 
-            val params = createSessionParams(
-                request = request,
-                userActionNotRequired = shouldRequestUserActionNotRequired(mode),
-                installerPackageName = access.installerPackageName,
-            )
-            val createdSessionId = access.packageInstaller.createSession(params)
-            sessionId = createdSessionId
-            session = access.packageInstaller.openSession(createdSessionId).also(access::prepare)
+            sessionWriteSlots.acquire()
+            var sessionSlotHeld = true
+            try {
+                val resolvedCallerPackage = resolveCallerPackageName(request)
+                access = try {
+                    backends.get(mode).open(resolvedCallerPackage)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    val failure = error.toInstallFailure()
+                    val fallbackMode = preferences.fallbackMode()
+                    val fallbackPackage = preferences.fallbackThirdPartyPackage()
+                    val candidates = if (fallbackMode == InstallerFallbackMode.THIRD_PARTY && fallbackPackage.isNotBlank()) {
+                        runCatching { discovery.listCandidates() }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                    val target = InstallerFallbackResolver.resolve(
+                        primaryMode = mode,
+                        failureCode = failure.code,
+                        fallbackMode = fallbackMode,
+                        fallbackThirdPartyPackage = fallbackPackage,
+                        isThirdPartyAvailable = { pkg -> candidates.any { it.packageName == pkg } },
+                    ) ?: throw error
 
-            // 写入会话 + 保存副本在大包上可达数十秒，不报进度用户会以为卡死
-            val total = request.artifacts.map { it.transferSize }
-                .takeIf { sizes -> sizes.all { it > 0L } }
-                ?.sum()
-                ?: -1L
-            var completed = 0L
-            var lastProgressMarker = -1L
-            request.artifacts.forEachIndexed { index, artifact ->
-                session.openWrite(artifact.name, 0L, artifact.size.takeIf { it > 0L } ?: -1L).use { sessionOutput ->
-                    val savedOutput = pendingPackage?.openOutput(index)
-                    savedOutput.use { savedOutput ->
-                        val outputs = buildList {
-                            add(sessionOutput)
-                            savedOutput?.let(::add)
-                        }
-                        sourceReader.copyTo(artifact, staged[index], outputs) { count ->
-                            completed += count
-                            val marker = progressMarker(completed, total)
-                            if (marker != lastProgressMarker) {
-                                lastProgressMarker = marker
-                                send(InstallEvent.Progress(completed, total))
+                    when (target) {
+                        is InstallerFallbackTarget.ThirdParty -> {
+                            debugLog("Installer") {
+                                "Privileged mode $mode unavailable (${failure.code}), falling back to ${target.packageName}"
                             }
+                            sessionSlotHeld = false
+                            sessionWriteSlots.release()
+                            thirdPartyInstaller.install(
+                                request = request,
+                                installerPackageName = target.packageName,
+                                preStaged = staged,
+                                resetModeOnLaunchFailure = false,
+                            ).collect { send(it) }
+                            return@channelFlow
                         }
-                        savedOutput?.flush()
-                        session.fsync(sessionOutput)
+
+                        InstallerFallbackTarget.Standard -> {
+                            debugLog("Installer") {
+                                "Privileged mode $mode unavailable (${failure.code}), falling back to STANDARD"
+                            }
+                            mode = InstallerMode.STANDARD
+                            backends.get(InstallerMode.STANDARD).open(resolvedCallerPackage)
+                        }
                     }
                 }
-            }
+                pendingPackage = request.takeIf {
+                    it.saveToDownloads && it.sourceSavedPackageId == null
+                }?.let { packageStore.createPending(it) }
 
-            val savedPackage = pendingPackage?.publish()
-            published = savedPackage != null
-            send(InstallEvent.SessionReady(createdSessionId, savedPackage?.id, mode))
-            session.commit(
-                statusIntentFactory.create(request.id, createdSessionId, request.packageName, request.displayName)
-            )
-            committed = true
-            stagingDownloader.clear(request.id)
-            send(InstallEvent.Committed(createdSessionId, savedPackage?.id))
+                val abiOverride = if (mode == InstallerMode.ROOT || mode == InstallerMode.SHIZUKU) {
+                    AbiInspector.resolveAbiOverride(request, staged)
+                } else {
+                    null
+                }
+                val params = createSessionParams(
+                    request = request,
+                    mode = mode,
+                    userActionNotRequired = shouldRequestUserActionNotRequired(mode),
+                    installerPackageName = access.installerPackageName,
+                    abiOverride = abiOverride,
+                )
+                val createdSessionId = access.packageInstaller.createSession(params)
+                sessionId = createdSessionId
+                session = access.packageInstaller.openSession(createdSessionId).also(access::prepare)
+
+                val total = request.artifacts.map { it.transferSize }
+                    .takeIf { sizes -> sizes.all { it > 0L } }
+                    ?.sum()
+                    ?: -1L
+                var completed = 0L
+                var lastProgressMarker = -1L
+                request.artifacts.forEachIndexed { index, artifact ->
+                    session.openWrite(artifact.name, 0L, artifact.size.takeIf { it > 0L } ?: -1L).use { sessionOutput ->
+                        val savedOutput = pendingPackage?.openOutput(index)
+                        savedOutput.use { savedOutput ->
+                            val outputs = buildList {
+                                add(sessionOutput)
+                                savedOutput?.let(::add)
+                            }
+                            sourceReader.copyTo(artifact, staged[index], outputs) { count ->
+                                completed += count
+                                val marker = progressMarker(completed, total)
+                                if (marker != lastProgressMarker) {
+                                    lastProgressMarker = marker
+                                    send(InstallEvent.Progress(completed, total))
+                                }
+                            }
+                            savedOutput?.flush()
+                            session.fsync(sessionOutput)
+                        }
+                    }
+                }
+
+                val savedPackage = pendingPackage?.publish()
+                published = savedPackage != null
+                send(InstallEvent.SessionReady(createdSessionId, savedPackage?.id, mode))
+                session.commit(
+                    statusIntentFactory.create(request.id, createdSessionId, request.packageName, request.displayName)
+                )
+                committed = true
+                stagingDownloader.clear(request.id)
+                send(InstallEvent.Committed(createdSessionId, savedPackage?.id))
+            } finally {
+                if (sessionSlotHeld) {
+                    sessionWriteSlots.release()
+                }
+            }
         } finally {
             withContext(NonCancellable) {
                 runCatching { session?.close() }
@@ -239,8 +267,10 @@ internal class AndroidInstallRepositoryImpl(
 
     private fun createSessionParams(
         request: InstallRequest,
+        mode: InstallerMode,
         userActionNotRequired: Boolean,
         installerPackageName: String,
+        abiOverride: String?,
     ): PackageInstaller.SessionParams =
         PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(request.packageName)
@@ -263,30 +293,59 @@ internal class AndroidInstallRepositoryImpl(
                 setInstallScenario(PackageManager.INSTALL_SCENARIO_FAST)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
+                val isLocalOnly = request.artifacts.all { it.source is InstallSource.Local }
+                setPackageSource(
+                    if (isLocalOnly) PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE
+                    else PackageInstaller.PACKAGE_SOURCE_STORE
+                )
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 setInstallerPackageName(installerPackageName)
             }
-            // MODE_FULL_INSTALL 本身已是替换语义，隐藏字段不可访问时不应连累整次安装
-            runCatching { enableReplaceExisting() }
+            val privileged = mode == InstallerMode.ROOT || mode == InstallerMode.SHIZUKU
+            runCatching { applyInstallFlags(privileged = privileged) }
+            if (!abiOverride.isNullOrBlank()) {
+                runCatching { applyAbiOverride(abiOverride) }
+            }
         }
 
     private companion object {
         const val PROGRESS_STEP_BYTES = 1024L * 1024L
+        const val MAX_CONCURRENT_REMOTE_STAGING = 6
+        const val MAX_CONCURRENT_SESSION_WRITES = 4
     }
 }
 
 @SuppressLint("DiscouragedPrivateApi")
-private fun PackageInstaller.SessionParams.enableReplaceExisting() {
+private fun PackageInstaller.SessionParams.applyInstallFlags(privileged: Boolean) {
     val installFlagsField = PackageInstaller.SessionParams::class.java
         .getDeclaredField("installFlags")
         .apply { isAccessible = true }
-    installFlagsField.setInt(
-        this,
-        installFlagsField.getInt(this) or INSTALL_REPLACE_EXISTING,
-    )
+    var flags = installFlagsField.getInt(this) or INSTALL_REPLACE_EXISTING
+    if (privileged) {
+        flags = flags or
+            INSTALL_ALLOW_TEST or
+            INSTALL_REQUEST_DOWNGRADE or
+            INSTALL_DISABLE_VERIFICATION or
+            INSTALL_ALLOW_DOWNGRADE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            flags = flags or INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK
+        }
+    }
+    installFlagsField.setInt(this, flags)
 }
 
-// PackageManager.INSTALL_REPLACE_EXISTING is hidden from the public SDK.
+@SuppressLint("DiscouragedPrivateApi")
+private fun PackageInstaller.SessionParams.applyAbiOverride(abi: String) {
+    val field = PackageInstaller.SessionParams::class.java
+        .getDeclaredField("abiOverride")
+        .apply { isAccessible = true }
+    field.set(this, abi)
+}
+
 private const val INSTALL_REPLACE_EXISTING = 0x00000002
+private const val INSTALL_ALLOW_TEST = 0x00000004
+private const val INSTALL_REQUEST_DOWNGRADE = 0x00000080
+private const val INSTALL_DISABLE_VERIFICATION = 0x00080000
+private const val INSTALL_ALLOW_DOWNGRADE = 0x00100000
+private const val INSTALL_BYPASS_LOW_TARGET_SDK_BLOCK = 0x01000000

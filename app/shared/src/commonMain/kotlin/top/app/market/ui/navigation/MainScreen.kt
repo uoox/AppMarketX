@@ -128,14 +128,12 @@ fun MainPage(
     val appManagementSupported = uiPlatform.packageInstallationSupported
     val tabs = remember(appManagementSupported, enabledTabs) {
         buildList {
-            if ("today" in enabledTabs) add(MainTab.Today)
-            if ("games" in enabledTabs) add(MainTab.Games)
-            if ("apps" in enabledTabs) add(MainTab.Apps)
             if (appManagementSupported && "updates" in enabledTabs) add(MainTab.Updates)
             if ("search" in enabledTabs) add(MainTab.Search)
             add(MainTab.Settings)
         }.ifEmpty {
-            listOf(MainTab.Today, MainTab.Settings)
+            if (appManagementSupported) listOf(MainTab.Updates, MainTab.Settings)
+            else listOf(MainTab.Search, MainTab.Settings)
         }
     }
     val searchPage = tabs.indexOf(MainTab.Search)

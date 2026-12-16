@@ -417,8 +417,8 @@ private fun AboutContent(
                                 item(key = "github") {
                                     ArrowPreference(
                                         title = "GitHub",
-                                        summary = "github.com/HSSkyBoy/AppMarket",
-                                        onClick = { onOpenUrl("https://github.com/HSSkyBoy/AppMarket") },
+                                        summary = "github.com/uoox/AppMarketX",
+                                        onClick = { onOpenUrl("https://github.com/uoox/AppMarketX") },
                                     )
                                 }
                             }
@@ -431,6 +431,7 @@ private fun AboutContent(
                             val auroraSummary = stringResource(Res.string.about_aurora_summary)
                             val licenses = remember(auroraSummary) {
                                 listOf(
+                                    Triple("AppMarket (Upstream)", "github.com/HSSkyBoy/AppMarket", "https://github.com/HSSkyBoy/AppMarket"),
                                     Triple("AndroidX Activity", "developer.android.com/jetpack/androidx/releases/activity", "https://developer.android.com/jetpack/androidx/releases/activity"),
                                     Triple("AndroidX Core", "developer.android.com/jetpack/androidx/releases/core", "https://developer.android.com/jetpack/androidx/releases/core"),
                                     Triple("AndroidX DataStore", "developer.android.com/jetpack/androidx/releases/datastore", "https://developer.android.com/jetpack/androidx/releases/datastore"),

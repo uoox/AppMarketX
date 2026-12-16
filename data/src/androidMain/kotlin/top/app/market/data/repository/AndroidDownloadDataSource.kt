@@ -4,6 +4,8 @@ import android.content.pm.PackageInstaller
 import top.app.market.data.download.PlatformDownloadDataSource
 import top.app.market.data.install.DeltaFallbackBus
 import top.app.market.data.install.RemotePackageDownloader
+import top.app.market.data.install.platform.ExternalPackageInstallLauncher
+import top.app.market.data.install.platform.ExternalStagedArtifact
 import top.app.market.data.install.platform.InstallResultHandler
 import top.app.market.data.install.platform.InstallTaskLauncher
 import top.app.market.data.install.platform.InstallTaskProcessor
@@ -67,7 +69,11 @@ internal class AndroidDownloadDataSource(
     private val packageChanges: PackageChangeHandler,
     private val deltaFallbackBus: DeltaFallbackBus,
     private val scope: CoroutineScope,
-) : PlatformDownloadDataSource, InstallTaskProcessor, InstallResultHandler, SavedPackageInstallLauncher {
+) : PlatformDownloadDataSource,
+    InstallTaskProcessor,
+    InstallResultHandler,
+    SavedPackageInstallLauncher,
+    ExternalPackageInstallLauncher {
     private val mutableStates = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     override val states: StateFlow<Map<String, DownloadState>> = mutableStates.asStateFlow()
     private val mutableTaskStates = MutableStateFlow<Map<DownloadTaskKey, DownloadState>>(emptyMap())
@@ -255,6 +261,9 @@ internal class AndroidDownloadDataSource(
                 downloadSlots.acquire()
             }
             var effectiveMode: InstallerMode? = null
+            val preInstallVersion = runCatching {
+                packages.freshInstalledVersionCode(record.request.packageName)
+            }.getOrNull()
             try {
                 updateRecord(taskId) {
                     it.copy(
@@ -276,7 +285,7 @@ internal class AndroidDownloadDataSource(
             } finally {
                 if (needsSlot) downloadSlots.release()
             }
-            confirmInstall(taskId, effectiveMode)
+            confirmInstall(taskId, effectiveMode, preInstallVersion)
         } catch (error: CancellationException) {
             withContext(NonCancellable) {
                 updateRecord(taskId) { it.copy(phase = DownloadPhase.PAUSED) }
@@ -364,13 +373,16 @@ internal class AndroidDownloadDataSource(
         mutableInstalledPackages.emit(packageName)
     }
 
-    /** commit 后主动确认：STATUS 回调与 PACKAGE_ADDED 广播都可能被 ROM 压制，丢一次就永远卡 INSTALLING。 */
-    private suspend fun confirmInstall(taskId: String, effectiveMode: InstallerMode? = null) {
+    private suspend fun confirmInstall(
+        taskId: String,
+        effectiveMode: InstallerMode? = null,
+        preInstallVersion: Long? = null,
+    ) {
         val record = tasks.get(taskId) ?: return
         if (record.phase !in PendingResultPhases) return
         val packageName = record.request.packageName
         val expected = record.request.versionCode
-        // 特权模式无需用户交互，很快就该有结果；标准模式（含自动回退）要留出系统确认弹窗的时间
+        val isDowngrade = expected > 0L && preInstallVersion != null && preInstallVersion > expected
         val actualMode = effectiveMode ?: preferences.mode()
         val timeout = if (actualMode in PrivilegedModes) {
             PRIVILEGED_CONFIRM_TIMEOUT_MS
@@ -379,11 +391,16 @@ internal class AndroidDownloadDataSource(
         }
         var elapsed = 0L
         while (elapsed < timeout) {
-            // 转入 AWAITING_USER_ACTION 后进度由用户掌握，不能按超时判失败
             val current = tasks.get(taskId) ?: return
             if (current.phase != DownloadPhase.INSTALLING) return
             val installed = runCatching { packages.freshInstalledVersionCode(packageName) }.getOrNull()
-            if (installed != null && (expected <= 0L || installed >= expected)) {
+            val matched = when {
+                installed == null -> false
+                expected <= 0L -> preInstallVersion == null || installed != preInstallVersion
+                isDowngrade -> installed == expected
+                else -> installed >= expected
+            }
+            if (matched) {
                 onPackageChanged(packageName)
                 return
             }
@@ -569,6 +586,55 @@ internal class AndroidDownloadDataSource(
             }
         }
         launchTask(record, propagateLaunchFailure)
+    }
+
+    override suspend fun enqueueExternalPackage(
+        taskId: String,
+        packageName: String,
+        displayName: String,
+        versionName: String,
+        versionCode: Long,
+        artifacts: List<ExternalStagedArtifact>,
+    ) {
+        restored.await()
+        val record = lifecycleMutex.withLock {
+            val existing = tasks.all().filter { it.request.packageName == packageName }
+            if (existing.any { it.phase in ActivePhases }) {
+                staging.clear(taskId)
+                error("${displayName} 正在安装中")
+            }
+            existing.forEach {
+                tasks.remove(it.id)
+                staging.clear(it.id)
+                removePublishedState(it)
+            }
+            val request = InstallRequest(
+                id = taskId,
+                packageName = packageName,
+                displayName = displayName,
+                versionName = versionName,
+                versionCode = versionCode,
+                icon = "",
+                artifacts = artifacts.map { item ->
+                    InstallArtifact(
+                        name = item.sessionName,
+                        source = InstallSource.Local(item.uri),
+                        size = item.size,
+                    )
+                },
+                saveToDownloads = false,
+            )
+            InstallTaskRecord(
+                id = taskId,
+                appId = 0L,
+                request = request,
+                installAfterDownload = true,
+            ).also {
+                tasks.put(it)
+                publishState(it)
+            }
+        }
+        launchTask(record, propagateFailure = true)
     }
 
     private suspend fun pauseTask(taskId: String) {
@@ -769,10 +835,10 @@ internal class AndroidDownloadDataSource(
         val ResumablePhases = setOf(DownloadPhase.PAUSED, DownloadPhase.FAILED)
         val PendingResultPhases = setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION)
         val PrivilegedModes = setOf(InstallerMode.ROOT, InstallerMode.SHIZUKU)
-        const val PRIVILEGED_CONFIRM_TIMEOUT_MS = 30_000L
+        const val PRIVILEGED_CONFIRM_TIMEOUT_MS = 180_000L
         const val STANDARD_CONFIRM_TIMEOUT_MS = 180_000L
         const val INSTALL_CONFIRM_INTERVAL_MS = 400L
-        const val MAX_CONCURRENT_DOWNLOADS = 3
+        const val MAX_CONCURRENT_DOWNLOADS = 8
         const val STALE_INSTALL_AGE_MS = 30 * 60 * 1000L
     }
 }

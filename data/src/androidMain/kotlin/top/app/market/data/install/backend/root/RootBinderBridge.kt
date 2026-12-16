@@ -14,19 +14,121 @@ import top.app.market.data.install.InstallPipelineException
 import top.app.market.domain.model.install.InstallFailureCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.Closeable
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
 internal class RootBinderBridge(
     private val context: Context,
 ) {
+    private class SharedDaemon(
+        val manager: IBinder,
+        val process: Process,
+    ) {
+        fun isHealthy(): Boolean =
+            process.isAlive && manager.isBinderAlive && runCatching { manager.pingBinder() }.getOrDefault(false)
+
+        fun shutdown() {
+            runCatching {
+                val data = Parcel.obtain()
+                try {
+                    data.writeInterfaceToken(ROOT_BRIDGE_DESCRIPTOR)
+                    manager.transact(TRANSACTION_EXIT, data, null, IBinder.FLAG_ONEWAY)
+                } finally {
+                    data.recycle()
+                }
+            }
+            runCatching { process.outputStream.close() }
+            runCatching { process.destroy() }
+        }
+    }
+
+    private val mutex = Mutex()
+    private val reaperScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var activeDaemon: SharedDaemon? = null
+    private var activeLeases = 0
+    private var idleReapJob: Job? = null
+
     suspend fun open(): RootBinderHandle = withContext(Dispatchers.IO) {
+        val daemon = mutex.withLock {
+            idleReapJob?.cancel()
+            idleReapJob = null
+            val existing = activeDaemon
+            val ready = if (existing != null && existing.isHealthy()) {
+                existing
+            } else {
+                existing?.shutdown()
+                spawnDaemon().also { activeDaemon = it }
+            }
+            activeLeases += 1
+            ready
+        }
+        RootBinderHandle(
+            manager = daemon.manager,
+            onRelease = { releaseLease(daemon) },
+        )
+    }
+
+    suspend fun approveSession(sessionId: Int, granted: Boolean = true) {
+        open().use { handle ->
+            val serviceManager = Class.forName("android.os.ServiceManager")
+            val pmBinder = serviceManager.getDeclaredMethod("getService", String::class.java)
+                .invoke(null, "package") as IBinder
+            val pmStub = Class.forName("android.content.pm.IPackageManager\$Stub")
+            val pm = pmStub.getDeclaredMethod("asInterface", IBinder::class.java)
+                .invoke(null, handle.wrap(pmBinder)) as IInterface
+            val piInterface = pm.javaClass.methods
+                .first { it.name == "getPackageInstaller" && it.parameterCount == 0 }
+                .invoke(pm) as IInterface
+            val piStub = Class.forName("android.content.pm.IPackageInstaller\$Stub")
+            val pi = piStub.getDeclaredMethod("asInterface", IBinder::class.java)
+                .invoke(null, handle.wrap(piInterface.asBinder()))
+            pi.javaClass.getMethod(
+                "setPermissionsResult",
+                Int::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+            ).invoke(pi, sessionId, granted)
+        }
+    }
+
+    private fun releaseLease(daemon: SharedDaemon) {
+        reaperScope.launch {
+            mutex.withLock {
+                if (activeDaemon === daemon) {
+                    activeLeases = (activeLeases - 1).coerceAtLeast(0)
+                    if (activeLeases == 0) {
+                        idleReapJob?.cancel()
+                        idleReapJob = reaperScope.launch {
+                            delay(IDLE_KEEPALIVE_MS)
+                            mutex.withLock {
+                                if (activeLeases == 0 && activeDaemon === daemon) {
+                                    activeDaemon = null
+                                    daemon.shutdown()
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    daemon.shutdown()
+                }
+            }
+        }
+    }
+
+    private suspend fun spawnDaemon(): SharedDaemon {
         val token = UUID.randomUUID().toString()
         val result = CompletableDeferred<IBinder>()
         val receiver = object : BroadcastReceiver() {
@@ -45,10 +147,10 @@ internal class RootBinderBridge(
         }
 
         var process: Process? = null
-        try {
+        return try {
             process = startRootProcess(token, result)
             val manager = withTimeout(15_000L.milliseconds) { result.await() }
-            RootBinderHandle(manager, process)
+            SharedDaemon(manager, process)
         } catch (error: TimeoutCancellationException) {
             process?.destroy()
             throw InstallPipelineException(
@@ -97,9 +199,7 @@ internal class RootBinderBridge(
                             }
                         }
                     } catch (_: IOException) {
-                        // Closing the root process interrupts this blocking read during normal cleanup.
                     }
-                    // su 被拒绝或权限被撤销时会立刻退出；不等 15 秒超时，直接失败以便快速回退
                     if (!ready.isCompleted) {
                         val exitCode = runCatching { process.waitFor() }.getOrNull()
                         val detail = output.toString().trim().ifBlank { "exit code ${exitCode ?: "unknown"}" }
@@ -120,26 +220,24 @@ internal class RootBinderBridge(
     private fun shellQuote(value: String): String =
         if (value.all { it.isLetterOrDigit() || it in "-._/:=" }) value
         else "'${value.replace("'", "'\\''")}'"
+
+    private companion object {
+        const val IDLE_KEEPALIVE_MS = 90_000L
+    }
 }
 
 internal class RootBinderHandle(
     private val manager: IBinder,
-    private val process: Process,
+    private val onRelease: () -> Unit,
 ) : Closeable {
+    private val closed = AtomicBoolean(false)
+
     fun wrap(target: IBinder): IBinder = RootBinderProxy(manager, target)
 
     override fun close() {
-        runCatching {
-            val data = Parcel.obtain()
-            try {
-                data.writeInterfaceToken(ROOT_BRIDGE_DESCRIPTOR)
-                manager.transact(TRANSACTION_EXIT, data, null, IBinder.FLAG_ONEWAY)
-            } finally {
-                data.recycle()
-            }
+        if (closed.compareAndSet(false, true)) {
+            onRelease()
         }
-        runCatching { process.outputStream.close() }
-        runCatching { process.destroy() }
     }
 }
 

@@ -23,7 +23,7 @@ enum class InstallerPickerTarget {
 
 @Immutable
 data class InstallerSettingsUiState(
-    val mode: InstallerMode = InstallerMode.STANDARD,
+    val mode: InstallerMode = InstallerMode.ROOT,
     val fallbackMode: InstallerFallbackMode = InstallerFallbackMode.Default,
     val fallbackThirdPartyPackage: String = "",
     val saveToDownloads: Boolean = false,

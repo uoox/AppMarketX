@@ -7,3 +7,4 @@
 -keep class top.app.market.install.InstallResultReceiver { *; }
 -keep class top.app.market.install.InstallForegroundService { *; }
 -keep class top.app.market.install.InstallNotificationActionReceiver { *; }
+-keep class top.app.market.install.ExternalInstallActivity { *; }

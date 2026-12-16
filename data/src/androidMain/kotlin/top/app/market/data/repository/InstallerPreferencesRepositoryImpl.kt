@@ -21,7 +21,10 @@ internal class InstallerPreferencesRepositoryImpl(
     private val migrationMutex = Mutex()
 
     override suspend fun mode(): InstallerMode =
-        InstallerMode.fromKey(preferences.read(InstallerPreferenceKeys.Mode))
+        preferences.read(InstallerPreferenceKeys.Mode)
+            ?.takeIf { it.isNotBlank() }
+            ?.let(InstallerMode::fromKey)
+            ?: InstallerMode.ROOT
 
     override suspend fun setMode(mode: InstallerMode) {
         preferences.put(InstallerPreferenceKeys.Mode, mode.key)

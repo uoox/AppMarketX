@@ -172,19 +172,19 @@ enum class AppSource(val token: String, val capabilities: SourceCapabilities) {
     );
 
     companion object {
-        val Default: Set<AppSource> = setOf(WANDOUJIA)
+        val Default: Set<AppSource> = setOf(OPPO)
 
         /** 今日页内容来源默认值；须为声明了 [SourceCapabilities.supportsTodayFeed] 的源。 */
-        val DefaultTodaySource: AppSource = XIAOMI
+        val DefaultTodaySource: AppSource = OPPO
 
         /** 游戏 / 应用分区的内容来源默认值；其余来源无原生分区接口，会回退小米。 */
-        val DefaultCategorySource: AppSource = XIAOMI
+        val DefaultCategorySource: AppSource = OPPO
 
         /** 提供原生分区内容的来源，仅这些值有意义。 */
         val CategorySources: List<AppSource> = listOf(XIAOMI, TAPTAP, HUAWEI, OPPO, COOLAPK)
 
         /** 更新来源默认值；须为声明了 [SourceCapabilities.supportsUpdates] 的源。 */
-        val DefaultUpdateSource: AppSource = XIAOMI
+        val DefaultUpdateSource: AppSource = OPPO
 
         fun parse(raw: String?): Set<AppSource> {
             if (raw.isNullOrBlank()) return Default

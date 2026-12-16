@@ -1,7 +1,7 @@
 object ProjectConfig {
-    const val APP_NAME = "AppMarket"
+    const val APP_NAME = "AppMarket X"
     const val PACKAGE_NAME = "top.app.market"
-    const val APPLICATION_ID = "top.nkbe.appmarket"
+    const val APPLICATION_ID = "cc.uoox.appmarket"
     /** Emitted JVM bytecode and API compatibility target (decoupled from the host build JDK). */
     const val JVM_TARGET = 21
 

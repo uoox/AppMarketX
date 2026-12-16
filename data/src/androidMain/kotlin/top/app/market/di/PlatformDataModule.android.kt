@@ -4,6 +4,7 @@ import android.content.Context
 import top.app.market.data.download.PlatformDownloadDataSource
 import top.app.market.data.install.AndroidInstallRepositoryImpl
 import top.app.market.data.install.DeltaFallbackBus
+import top.app.market.data.install.ExternalPackageHandlerImpl
 import top.app.market.data.install.PackageStagingDownloader
 import top.app.market.data.install.RemotePackageDownloader
 import top.app.market.data.install.ThirdPartyInstallEngine
@@ -15,6 +16,8 @@ import top.app.market.data.install.backend.StandardInstallerBackend
 import top.app.market.data.install.backend.root.RootBinderBridge
 import top.app.market.data.install.network.ArtifactSourceReader
 import top.app.market.data.install.network.InstallHttpClient
+import top.app.market.data.install.platform.ExternalPackageHandler
+import top.app.market.data.install.platform.ExternalPackageInstallLauncher
 import top.app.market.data.install.platform.InstallResultHandler
 import top.app.market.data.install.platform.InstallTaskProcessor
 import top.app.market.data.install.platform.PackageChangeHandler
@@ -92,5 +95,7 @@ internal actual val platformDataModule: Module = module {
         bind<InstallTaskProcessor>()
         bind<InstallResultHandler>()
         bind<SavedPackageInstallLauncher>()
+        bind<ExternalPackageInstallLauncher>()
     }
+    singleOf(::ExternalPackageHandlerImpl) { bind<ExternalPackageHandler>() }
 }

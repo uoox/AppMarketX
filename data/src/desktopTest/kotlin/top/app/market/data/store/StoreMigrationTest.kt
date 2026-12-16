@@ -66,7 +66,7 @@ class StoreMigrationTest {
         try {
             val prefs = ThemePreferencesRepositoryImpl(store, scope, RecordingThemePlatformPreferences())
             advanceUntilIdle()
-            assertEquals(setOf("today", "games", "apps", "updates", "search"), prefs.enabledTabs.value)
+            assertEquals(setOf("updates", "search"), prefs.enabledTabs.value)
         } finally {
             scope.cancel()
         }
@@ -119,8 +119,8 @@ class StoreMigrationTest {
         advanceUntilIdle()
 
         assertTrue(prefs.initialized.value)
-        assertEquals(HomePage.TODAY, prefs.homePage.value)
-        assertTrue(prefs.showSystemUpdates.value)
+        assertEquals(HomePage.UPDATES, prefs.homePage.value)
+        assertFalse(prefs.showSystemUpdates.value)
         scope.cancel()
     }
 

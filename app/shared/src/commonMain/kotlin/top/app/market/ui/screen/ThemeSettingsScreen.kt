@@ -184,9 +184,6 @@ private fun ThemeSettingsContent(
 
     val tabOptions = remember(appManagementSupported) {
         buildList {
-            add(NavigationTabOption("today", Res.string.nav_today, Res.string.theme_tab_today_summary))
-            add(NavigationTabOption("games", Res.string.nav_games, Res.string.theme_tab_games_summary))
-            add(NavigationTabOption("apps", Res.string.nav_apps, Res.string.theme_tab_apps_summary))
             if (appManagementSupported) {
                 add(NavigationTabOption("updates", Res.string.nav_updates, Res.string.theme_tab_updates_summary))
             }

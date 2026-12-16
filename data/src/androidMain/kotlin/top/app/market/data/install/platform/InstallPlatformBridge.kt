@@ -1,6 +1,7 @@
 ﻿package top.app.market.data.install.platform
 
 import android.content.IntentSender
+import android.os.ParcelFileDescriptor
 
 interface InstallTaskLauncher {
     fun start(taskId: String)
@@ -8,6 +9,33 @@ interface InstallTaskLauncher {
 
 interface SavedPackageInstallLauncher {
     suspend fun installSavedPackage(savedPackageId: String)
+}
+
+data class ExternalStagedArtifact(
+    val sessionName: String,
+    val uri: String,
+    val size: Long,
+)
+
+interface ExternalPackageInstallLauncher {
+    suspend fun enqueueExternalPackage(
+        taskId: String,
+        packageName: String,
+        displayName: String,
+        versionName: String,
+        versionCode: Long,
+        artifacts: List<ExternalStagedArtifact>,
+    )
+}
+
+data class OpenedExternalSource(
+    val descriptor: ParcelFileDescriptor,
+    val nameHint: String?,
+)
+
+interface ExternalPackageHandler {
+    fun submitSources(sources: List<OpenedExternalSource>)
+    fun approveConfirmSession(sessionId: Int)
 }
 
 interface InstallStatusIntentFactory {

@@ -376,23 +376,27 @@ fun SettingsTab(
                             )
                             Card(modifier = Modifier.fillMaxWidth().padding(horizontal = PageHorizontalPadding)) {
                                 CardListGroup {
-                                    item(key = "today-source") {
-                                        OverlayDropdownPreference(
-                                            title = stringResource(Res.string.today_source),
-                                            summary = stringResource(Res.string.today_source_summary),
-                                            items = todaySourceOptions.map { appSourceLabel(it) },
-                                            selectedIndex = todaySourceOptions.indexOf(todaySource).coerceAtLeast(0),
-                                            onSelectedIndexChange = { updatesViewModel.setTodaySource(todaySourceOptions[it]) },
-                                        )
+                                    if ("today" in enabledTabs) {
+                                        item(key = "today-source") {
+                                            OverlayDropdownPreference(
+                                                title = stringResource(Res.string.today_source),
+                                                summary = stringResource(Res.string.today_source_summary),
+                                                items = todaySourceOptions.map { appSourceLabel(it) },
+                                                selectedIndex = todaySourceOptions.indexOf(todaySource).coerceAtLeast(0),
+                                                onSelectedIndexChange = { updatesViewModel.setTodaySource(todaySourceOptions[it]) },
+                                            )
+                                        }
                                     }
-                                    item(key = "category-source") {
-                                        OverlayDropdownPreference(
-                                            title = stringResource(Res.string.category_source),
-                                            summary = stringResource(Res.string.category_source_summary),
-                                            items = categorySourceOptions.map { appSourceLabel(it) },
-                                            selectedIndex = categorySourceOptions.indexOf(categorySource).coerceAtLeast(0),
-                                            onSelectedIndexChange = { updatesViewModel.setCategorySource(categorySourceOptions[it]) },
-                                        )
+                                    if ("games" in enabledTabs || "apps" in enabledTabs) {
+                                        item(key = "category-source") {
+                                            OverlayDropdownPreference(
+                                                title = stringResource(Res.string.category_source),
+                                                summary = stringResource(Res.string.category_source_summary),
+                                                items = categorySourceOptions.map { appSourceLabel(it) },
+                                                selectedIndex = categorySourceOptions.indexOf(categorySource).coerceAtLeast(0),
+                                                onSelectedIndexChange = { updatesViewModel.setCategorySource(categorySourceOptions[it]) },
+                                            )
+                                        }
                                     }
                                     if (appManagementSupported) {
                                         item(key = "update-source") {
@@ -665,7 +669,9 @@ fun SettingsTab(
                                     if ("today" in enabledTabs) add(HomePage.TODAY)
                                     if (appManagementSupported && "updates" in enabledTabs) add(HomePage.UPDATES)
                                     if ("search" in enabledTabs) add(HomePage.SEARCH)
-                                }.ifEmpty { listOf(HomePage.TODAY) }
+                                }.ifEmpty {
+                                    if (appManagementSupported) listOf(HomePage.UPDATES) else listOf(HomePage.SEARCH)
+                                }
                             }
                             val languageOptions = remember {
                                 listOf(
@@ -941,7 +947,9 @@ private fun settingsSearchEntries(
         if ("today" in enabledTabs) add(HomePage.TODAY)
         if (appManagementSupported && "updates" in enabledTabs) add(HomePage.UPDATES)
         if ("search" in enabledTabs) add(HomePage.SEARCH)
-    }.ifEmpty { listOf(HomePage.TODAY) }
+    }.ifEmpty {
+        if (appManagementSupported) listOf(HomePage.UPDATES) else listOf(HomePage.SEARCH)
+    }
     val languageOptions = listOf(
         LanguageOption(null, Res.string.language_system),
         LanguageOption("zh-TW", Res.string.language_zh_tw),
@@ -966,24 +974,28 @@ private fun settingsSearchEntries(
     val predictiveBackSupported = isPredictiveBackSupported()
 
     return buildList {
-        add(
-            SettingsSearchEntry.Dropdown(
-                title = stringResource(Res.string.today_source),
-                summary = stringResource(Res.string.today_source_summary),
-                items = todaySourceOptions.map { appSourceLabel(it) },
-                selectedIndex = todaySourceOptions.indexOf(todaySource).coerceAtLeast(0),
-                onSelect = { index -> updatesViewModel.setTodaySource(todaySourceOptions[index]) },
+        if ("today" in enabledTabs) {
+            add(
+                SettingsSearchEntry.Dropdown(
+                    title = stringResource(Res.string.today_source),
+                    summary = stringResource(Res.string.today_source_summary),
+                    items = todaySourceOptions.map { appSourceLabel(it) },
+                    selectedIndex = todaySourceOptions.indexOf(todaySource).coerceAtLeast(0),
+                    onSelect = { index -> updatesViewModel.setTodaySource(todaySourceOptions[index]) },
+                )
             )
-        )
-        add(
-            SettingsSearchEntry.Dropdown(
-                title = stringResource(Res.string.category_source),
-                summary = stringResource(Res.string.category_source_summary),
-                items = AppSource.CategorySources.map { appSourceLabel(it) },
-                selectedIndex = AppSource.CategorySources.indexOf(categorySource).coerceAtLeast(0),
-                onSelect = { index -> updatesViewModel.setCategorySource(AppSource.CategorySources[index]) },
+        }
+        if ("games" in enabledTabs || "apps" in enabledTabs) {
+            add(
+                SettingsSearchEntry.Dropdown(
+                    title = stringResource(Res.string.category_source),
+                    summary = stringResource(Res.string.category_source_summary),
+                    items = AppSource.CategorySources.map { appSourceLabel(it) },
+                    selectedIndex = AppSource.CategorySources.indexOf(categorySource).coerceAtLeast(0),
+                    onSelect = { index -> updatesViewModel.setCategorySource(AppSource.CategorySources[index]) },
+                )
             )
-        )
+        }
         if (appManagementSupported) {
             add(
                 SettingsSearchEntry.Dropdown(
