@@ -14,6 +14,8 @@ import top.app.market.data.install.platform.PackageChangeHandler
 import top.app.market.data.install.platform.SavedPackageInstallLauncher
 import top.app.market.data.install.storage.ArtifactStagingStore
 import top.app.market.data.install.storage.MediaStorePackageStore
+import top.app.market.data.install.storage.SourceDeleteTarget
+import top.app.market.data.install.storage.SourcePackageDeleter
 import top.app.market.data.install.task.InstallTaskRecord
 import top.app.market.data.install.task.InstallTaskStore
 import top.app.market.data.platform.debugLog
@@ -32,8 +34,11 @@ import top.app.market.domain.model.install.InstallRequest
 import top.app.market.domain.model.install.InstallSource
 import top.app.market.domain.model.install.InstallUserAction
 import top.app.market.domain.model.installer.DexoptMode
+import top.app.market.domain.model.installer.InstallLogAction
+import top.app.market.domain.model.installer.InstallLogEntry
 import top.app.market.domain.model.installer.InstallerMode
 import top.app.market.domain.model.update.UpdateHistoryEntry
+import top.app.market.domain.repository.InstallLogRepository
 import top.app.market.domain.repository.InstallRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
 import top.app.market.domain.repository.PackageRepository
@@ -76,6 +81,8 @@ internal class AndroidDownloadDataSource(
     private val deltaFallbackBus: DeltaFallbackBus,
     private val history: UpdateHistoryRepository,
     private val packageTools: PackageToolsRepository,
+    private val logs: InstallLogRepository,
+    private val deleter: SourcePackageDeleter,
     private val scope: CoroutineScope,
 ) : PlatformDownloadDataSource,
     InstallTaskProcessor,
@@ -95,6 +102,7 @@ internal class AndroidDownloadDataSource(
     override val pendingUserAction: StateFlow<InstallUserAction?> = mutablePendingUserAction.asStateFlow()
 
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val loggedTasks = ConcurrentHashMap.newKeySet<String>()
     private val lifecycleMutex = Mutex()
     private val restored = CompletableDeferred<Unit>()
     private val downloadSlots = Semaphore(MAX_CONCURRENT_DOWNLOADS)
@@ -231,6 +239,7 @@ internal class AndroidDownloadDataSource(
                 installer.cancel(record.id)
                 tasks.remove(record.id)
                 staging.clear(record.id)
+                staging.clearObb(record.id)
             }
             val savedIds = buildSet {
                 mutableStates.value[packageName]?.savedPackageId?.let(::add)
@@ -367,8 +376,7 @@ internal class AndroidDownloadDataSource(
         restored.await()
         val record = tasks.get(taskId) ?: return
         if (status == PackageInstaller.STATUS_SUCCESS) {
-            // Normally PACKAGE_ADDED/REPLACED wins. This is a safety net for ROMs that suppress
-            // package broadcasts: preserve the same cache-first ordering before completing.
+            recordInstallLog(record, success = true, statusCode = status, message = message ?: "STATUS_SUCCESS")
             if (packageChanges.onPackageChanged(record.request.packageName, installed = true)) {
                 onPackageChanged(record.request.packageName)
             }
@@ -377,6 +385,7 @@ internal class AndroidDownloadDataSource(
 
         val hasSavedPackage = record.savedPackageId != null
         val failureMessage = message ?: "Installation failed ($status)"
+        recordInstallLog(record, success = false, statusCode = status, message = failureMessage)
         val shouldShowFailure = status != PackageInstaller.STATUS_FAILURE_ABORTED
         recordFailure(
             taskId = taskId,
@@ -397,9 +406,21 @@ internal class AndroidDownloadDataSource(
                     record.phase in setOf(DownloadPhase.INSTALLING, DownloadPhase.AWAITING_USER_ACTION)
         }
         completed.forEach { record ->
+            recordInstallLog(record, success = true, statusCode = PackageInstaller.STATUS_SUCCESS, message = "Installed")
             if (!record.request.saveToDownloads) {
                 record.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }
             }
+            if (record.stagedObbFiles.isNotEmpty()) {
+                val obbFiles = record.stagedObbFiles
+                val recordId = record.id
+                scope.launch {
+                    runCatching { packageTools.deployObbFiles(packageName, obbFiles) }
+                    staging.clearObb(recordId)
+                }
+            } else {
+                staging.clearObb(record.id)
+            }
+            scheduleSourceDelete(record)
             tasks.remove(record.id)
             staging.clear(record.id)
             removePublishedState(record)
@@ -411,7 +432,7 @@ internal class AndroidDownloadDataSource(
             scope.launch {
                 val mode = runCatching { preferences.mode() }.getOrNull()
                 val dexopt = runCatching { preferences.dexoptMode() }.getOrDefault(DexoptMode.OFF)
-                if (mode == InstallerMode.ROOT && dexopt != DexoptMode.OFF) {
+                if (mode in PrivilegedModes && dexopt != DexoptMode.OFF) {
                     runCatching { packageTools.compileApp(packageName, dexopt) }
                         .onFailure { debugLog("Dexopt") { "compile $packageName ($dexopt) failed: $it" } }
                 }
@@ -616,7 +637,7 @@ internal class AndroidDownloadDataSource(
                 saveToDownloads = if (preferences.mode() == InstallerMode.THIRD_PARTY) {
                     preferences.saveToDownloads()
                 } else {
-                    false
+                    !preferences.autoDeleteSourceApk()
                 },
                 sourceSavedPackageId = savedPackageId,
             )
@@ -642,6 +663,11 @@ internal class AndroidDownloadDataSource(
         versionCode: Long,
         artifacts: List<ExternalStagedArtifact>,
         optionsOverride: InstallOptions?,
+        sourceDeleteUri: String?,
+        sourceDeletePath: String?,
+        sourceDeleteName: String?,
+        sourceDeleteSize: Long,
+        stagedObbFiles: List<String>,
     ) {
         restored.await()
         val previous = runCatching { packages.installedVersionName(packageName) }.getOrNull()
@@ -649,11 +675,13 @@ internal class AndroidDownloadDataSource(
             val existing = tasks.all().filter { it.request.packageName == packageName }
             if (existing.any { it.phase in ActivePhases }) {
                 staging.clear(taskId)
+                staging.clearObb(taskId)
                 error("${displayName} 正在安装中")
             }
             existing.forEach {
                 tasks.remove(it.id)
                 staging.clear(it.id)
+                staging.clearObb(it.id)
                 removePublishedState(it)
             }
             val request = InstallRequest(
@@ -678,6 +706,11 @@ internal class AndroidDownloadDataSource(
                 appId = 0L,
                 request = request,
                 installAfterDownload = true,
+                sourceDeleteUri = sourceDeleteUri,
+                sourceDeletePath = sourceDeletePath,
+                sourceDeleteName = sourceDeleteName,
+                sourceDeleteSize = sourceDeleteSize,
+                stagedObbFiles = stagedObbFiles,
             ).also {
                 tasks.put(it)
                 publishState(it)
@@ -722,6 +755,7 @@ internal class AndroidDownloadDataSource(
         val records = tasks.all()
         if (records.isEmpty()) {
             staging.retainOnly(emptyList())
+            staging.retainOnlyObb(emptyList())
             reclaimSessions(emptyList())
             return
         }
@@ -739,6 +773,18 @@ internal class AndroidDownloadDataSource(
             ) {
                 if (!original.request.saveToDownloads) {
                     original.savedPackageId?.let { savedId -> runCatching { packageStore.delete(savedId) } }
+                }
+                scheduleSourceDelete(original)
+                if (original.stagedObbFiles.isNotEmpty()) {
+                    val obbs = original.stagedObbFiles
+                    val pkg = original.request.packageName
+                    val id = original.id
+                    scope.launch {
+                        runCatching { packageTools.deployObbFiles(pkg, obbs) }
+                        staging.clearObb(id)
+                    }
+                } else {
+                    staging.clearObb(original.id)
                 }
                 tasks.remove(original.id)
                 staging.clear(original.id)
@@ -771,6 +817,7 @@ internal class AndroidDownloadDataSource(
         }
         val surviving = tasks.all()
         staging.retainOnly(surviving.map { it.id })
+        staging.retainOnlyObb(surviving.map { it.id })
         reclaimSessions(surviving)
         runCatching { packageStore.sweepOrphans() }
             .onFailure { error -> debugLog("InstallTask") { "Saved package sweep failed: $error" } }
@@ -793,6 +840,62 @@ internal class AndroidDownloadDataSource(
                 action == InstallUserAction.GrantUnknownSourcesPermission -> action
                 current == InstallUserAction.GrantUnknownSourcesPermission -> current
                 else -> action
+            }
+        }
+    }
+
+    private suspend fun recordInstallLog(
+        record: InstallTaskRecord,
+        success: Boolean,
+        statusCode: Int?,
+        message: String,
+    ) {
+        if (!loggedTasks.add(record.id)) return
+        val mode = runCatching { preferences.mode().name }.getOrDefault("")
+        runCatching {
+            logs.append(
+                InstallLogEntry(
+                    id = record.id,
+                    timestamp = System.currentTimeMillis(),
+                    packageName = record.request.packageName,
+                    displayName = record.request.displayName,
+                    versionName = record.request.versionName,
+                    versionCode = record.request.versionCode,
+                    action = InstallLogAction.INSTALL,
+                    success = success,
+                    statusCode = statusCode,
+                    mode = mode,
+                    message = message,
+                )
+            )
+        }
+    }
+
+    private fun scheduleSourceDelete(record: InstallTaskRecord) {
+        val target = SourceDeleteTarget(
+            uri = record.sourceDeleteUri,
+            path = record.sourceDeletePath,
+            displayName = record.sourceDeleteName,
+            size = record.sourceDeleteSize,
+        )
+        if (target.uri == null && target.path == null && target.displayName == null) return
+        scope.launch {
+            val deleted = runCatching { deleter.deleteTarget(target) }.getOrDefault(false)
+            runCatching {
+                logs.append(
+                    InstallLogEntry(
+                        id = UUID.randomUUID().toString(),
+                        timestamp = System.currentTimeMillis(),
+                        packageName = record.request.packageName,
+                        displayName = record.request.displayName,
+                        versionName = record.request.versionName,
+                        versionCode = record.request.versionCode,
+                        action = InstallLogAction.DELETE_APK,
+                        success = deleted,
+                        mode = runCatching { preferences.mode().name }.getOrDefault(""),
+                        message = target.path ?: target.displayName ?: target.uri.orEmpty(),
+                    )
+                )
             }
         }
     }

@@ -24,5 +24,6 @@ object UpdatePreferenceKeys {
     val FDroidMirror = StringPreferenceKey(NS, "fdroid_mirror")
     val PermanentIgnores = StringPreferenceKey(NS, "permanent_ignores")
     val OnceIgnores = StringPreferenceKey(NS, "once_ignores")
+    val PinnedUpdateSources = StringPreferenceKey(NS, "pinned_update_sources")
     val CachedUpdates = StringPreferenceKey(NS, "cached_updates")
 }

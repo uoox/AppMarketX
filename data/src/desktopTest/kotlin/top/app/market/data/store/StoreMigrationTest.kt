@@ -92,6 +92,21 @@ class StoreMigrationTest {
     }
 
     @Test
+    fun pinnedUpdateSourcesRoundTripsAndClears() = runTest {
+        val store = ControlledPreferencesDataSource(eagerDefaults = true)
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val prefs = UpdatePreferencesRepositoryImpl(store, scope, Json)
+        advanceUntilIdle()
+
+        prefs.setPinnedUpdateSource("com.example.a", AppSource.XIAOMI)
+        assertEquals(mapOf("com.example.a" to AppSource.XIAOMI), prefs.pinnedUpdateSources.value)
+
+        prefs.setPinnedUpdateSource("com.example.a", null)
+        assertEquals(emptyMap(), prefs.pinnedUpdateSources.value)
+        scope.cancel()
+    }
+
+    @Test
     fun updatePrefsWaitsForTheFirstPersistedSnapshot() = runTest {
         val store = ControlledPreferencesDataSource()
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
@@ -281,6 +296,7 @@ private class ControlledPreferencesDataSource(
         emit(UpdatePreferenceKeys.FDroidMirror, "")
         emit(UpdatePreferenceKeys.PermanentIgnores, "[]")
         emit(UpdatePreferenceKeys.OnceIgnores, "[]")
+        emit(UpdatePreferenceKeys.PinnedUpdateSources, "{}")
     }
 
     private fun stringFlow(key: StringPreferenceKey): MutableSharedFlow<String?> =

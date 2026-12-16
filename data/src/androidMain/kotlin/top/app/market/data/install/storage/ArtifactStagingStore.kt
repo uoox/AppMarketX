@@ -8,6 +8,7 @@ import java.io.File
 /** 断点续传暂存区：按任务 id 存放下载中的分片，文件长度即已下载字节数。 */
 internal class ArtifactStagingStore(private val context: Context) {
     private val root: File get() = File(context.filesDir, STAGING_DIRECTORY)
+    private val obbRoot: File get() = File(context.filesDir, OBB_DIRECTORY)
 
     /** 空间不足要在下载前失败；峰值需暂存与安装会话各一份，故按两倍申请再留余量。 */
     fun ensureSpaceFor(taskId: String, requiredBytes: Long) {
@@ -40,6 +41,24 @@ internal class ArtifactStagingStore(private val context: Context) {
         }
     }
 
+    fun obbFile(taskId: String, fileName: String): File {
+        val dir = File(obbRoot, sanitize(taskId)).apply { mkdirs() }
+        val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
+            .ifBlank { "data.obb" }
+        return File(dir, safeName)
+    }
+
+    fun clearObb(taskId: String) {
+        File(obbRoot, sanitize(taskId)).deleteRecursively()
+    }
+
+    fun retainOnlyObb(taskIds: Collection<String>) {
+        val keep = taskIds.mapTo(mutableSetOf(), ::sanitize)
+        obbRoot.listFiles()?.forEach { entry ->
+            if (entry.name !in keep) entry.deleteRecursively()
+        }
+    }
+
     private fun directory(taskId: String): File =
         File(root, sanitize(taskId)).apply { mkdirs() }
 
@@ -48,6 +67,7 @@ internal class ArtifactStagingStore(private val context: Context) {
 
     private companion object {
         const val STAGING_DIRECTORY = "download_staging"
+        const val OBB_DIRECTORY = "pending_obb"
         const val SPACE_HEADROOM_BYTES = 64L * 1024 * 1024
     }
 }

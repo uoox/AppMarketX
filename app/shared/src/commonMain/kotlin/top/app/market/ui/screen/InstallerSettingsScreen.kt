@@ -31,6 +31,8 @@ import top.app.market.resources.cancel
 import top.app.market.resources.install_local_package
 import top.app.market.resources.install_local_package_summary
 import top.app.market.resources.install_local_unavailable
+import top.app.market.resources.install_logs
+import top.app.market.resources.install_logs_summary
 import top.app.market.resources.installer_attribution
 import top.app.market.resources.installer_attribution_auto
 import top.app.market.resources.installer_attribution_auto_summary
@@ -63,6 +65,8 @@ import top.app.market.resources.installer_mode_third_party
 import top.app.market.resources.installer_mode_third_party_summary
 import top.app.market.resources.installer_auto_approve_confirm
 import top.app.market.resources.installer_auto_approve_confirm_summary
+import top.app.market.resources.installer_auto_delete_source
+import top.app.market.resources.installer_auto_delete_source_summary
 import top.app.market.resources.installer_auto_launch_confirm
 import top.app.market.resources.installer_auto_launch_confirm_summary
 import top.app.market.resources.installer_category_concurrency
@@ -107,6 +111,10 @@ import top.app.market.resources.installer_root_status_checking
 import top.app.market.resources.installer_root_status_denied
 import top.app.market.resources.installer_root_status_granted
 import top.app.market.resources.installer_root_status_unknown
+import top.app.market.resources.installer_shizuku_status
+import top.app.market.resources.installer_shizuku_status_denied
+import top.app.market.resources.installer_shizuku_status_granted
+import top.app.market.resources.installer_shizuku_status_unknown
 import top.app.market.resources.installer_no_user_action
 import top.app.market.resources.installer_no_user_action_summary
 import top.app.market.resources.installer_none
@@ -149,6 +157,7 @@ import io.github.suqi8.coui.kmp.utils.scrollEndHaptic
 fun InstallerSettingsScreen(
     viewModel: InstallerSettingsViewModel,
     onBack: () -> Unit,
+    onOpenInstallLogs: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val uiPlatform = koinInject<UiPlatform>()
@@ -191,6 +200,12 @@ fun InstallerSettingsScreen(
                             state.rootStatus == false -> stringResource(Res.string.installer_root_status_denied)
                             else -> stringResource(Res.string.installer_root_status_unknown)
                         }
+                        val shizukuSummary = when {
+                            state.checkingShizuku -> stringResource(Res.string.installer_root_status_checking)
+                            state.shizukuStatus == true -> stringResource(Res.string.installer_shizuku_status_granted)
+                            state.shizukuStatus == false -> stringResource(Res.string.installer_shizuku_status_denied)
+                            else -> stringResource(Res.string.installer_shizuku_status_unknown)
+                        }
                         Card(modifier = cardModifier) {
                             CardListGroup {
                                 if (state.toolsSupported) {
@@ -199,6 +214,13 @@ fun InstallerSettingsScreen(
                                             title = stringResource(Res.string.installer_root_status),
                                             summary = rootSummary,
                                             onClick = viewModel::checkRootStatus,
+                                        )
+                                    }
+                                    item(key = "shizuku-status") {
+                                        ArrowPreference(
+                                            title = stringResource(Res.string.installer_shizuku_status),
+                                            summary = shizukuSummary,
+                                            onClick = viewModel::checkShizukuStatus,
                                         )
                                     }
                                 }
@@ -211,6 +233,13 @@ fun InstallerSettingsScreen(
                                                 uiPlatform.showToast(localUnavailable)
                                             }
                                         },
+                                    )
+                                }
+                                item(key = "install-logs") {
+                                    ArrowPreference(
+                                        title = stringResource(Res.string.install_logs),
+                                        summary = stringResource(Res.string.install_logs_summary),
+                                        onClick = onOpenInstallLogs,
                                     )
                                 }
                                 item(key = "default-apps") {
@@ -425,7 +454,15 @@ fun InstallerSettingsScreen(
                                         )
                                     }
                                 }
-                                if (state.mode == InstallerMode.ROOT) {
+                                item(key = "auto-delete-source") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_auto_delete_source),
+                                        summary = stringResource(Res.string.installer_auto_delete_source_summary),
+                                        checked = state.autoDeleteSourceApk,
+                                        onCheckedChange = viewModel::setAutoDeleteSourceApk,
+                                    )
+                                }
+                                if (state.mode == InstallerMode.ROOT || state.mode == InstallerMode.SHIZUKU) {
                                     item(key = "auto-approve-confirm") {
                                         SwitchPreference(
                                             title = stringResource(Res.string.installer_auto_approve_confirm),
@@ -538,7 +575,7 @@ fun InstallerSettingsScreen(
                                         },
                                     )
                                 }
-                                if (state.mode == InstallerMode.ROOT) {
+                                if (state.mode == InstallerMode.ROOT || state.mode == InstallerMode.SHIZUKU) {
                                     item(key = "dexopt-mode") {
                                         OverlayDropdownPreference(
                                             title = stringResource(Res.string.installer_dexopt_mode),

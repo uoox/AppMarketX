@@ -4,8 +4,10 @@ import top.app.market.domain.repository.AccountRepository
 import top.app.market.domain.repository.DownloadRepository
 import top.app.market.domain.repository.InstalledApkHashRepository
 import top.app.market.domain.repository.InstalledPackagesRepository
+import top.app.market.domain.repository.InstallLogRepository
 import top.app.market.domain.repository.InstallerDiscoveryRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
+import top.app.market.domain.repository.LocalPackageRepository
 import top.app.market.domain.repository.MarketRepository
 import top.app.market.domain.repository.MarketSourceRepository
 import top.app.market.domain.repository.OppoRepository
@@ -36,6 +38,8 @@ class DataModuleTest {
                 assertNotNull(get<InstalledPackagesRepository>())
                 assertNotNull(get<InstallerPreferencesRepository>())
                 assertNotNull(get<InstallerDiscoveryRepository>())
+                assertNotNull(get<InstallLogRepository>())
+                assertNotNull(get<LocalPackageRepository>())
                 assertNotNull(get<MarketRepository>())
                 assertNotNull(get<MarketSourceRepository>())
                 assertNotNull(get<PackageRepository>())

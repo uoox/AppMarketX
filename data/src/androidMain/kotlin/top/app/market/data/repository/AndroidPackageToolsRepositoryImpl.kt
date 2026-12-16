@@ -7,11 +7,16 @@ import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.app.market.data.install.backend.PrivilegedShellRunner
 import top.app.market.data.install.backend.root.RootBinderBridge
 import top.app.market.data.install.platform.PackageChangeHandler
 import top.app.market.domain.model.installer.DexoptMode
+import top.app.market.domain.model.installer.InstallLogAction
+import top.app.market.domain.model.installer.InstallLogEntry
+import top.app.market.domain.repository.InstallLogRepository
 import top.app.market.domain.repository.PackageToolsRepository
 import java.io.File
+import java.util.UUID
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -19,30 +24,82 @@ import java.util.zip.ZipOutputStream
 internal class AndroidPackageToolsRepositoryImpl(
     private val context: Context,
     private val rootBridge: RootBinderBridge,
+    private val shell: PrivilegedShellRunner,
     private val packageChanges: PackageChangeHandler,
+    private val logs: InstallLogRepository,
 ) : PackageToolsRepository {
     override val supported: Boolean = true
 
     override suspend fun checkRootStatus(): Boolean =
         runCatching { rootBridge.open().use { true } }.getOrDefault(false)
 
+    override suspend fun checkShizukuStatus(): Boolean = shell.isShizukuReady()
+
     override suspend fun silentUninstall(packageName: String, keepData: Boolean): Result<Unit> =
         runCatching {
-            rootBridge.uninstallPackage(packageName, keepData)
+            val out = shell.uninstallPackage(packageName, keepData)
             packageChanges.onPackageChanged(packageName, installed = false)
+            logAction(packageName, InstallLogAction.UNINSTALL, true, out)
+        }.onFailure { err ->
+            logAction(packageName, InstallLogAction.UNINSTALL, false, err.message.orEmpty())
         }
 
     override suspend fun clearAppCache(packageName: String): Result<Unit> =
         runCatching {
-            rootBridge.clearCache(packageName)
+            val out = shell.clearCache(packageName)
+            logAction(packageName, InstallLogAction.CLEAR_CACHE, true, out)
+        }.onFailure { err ->
+            logAction(packageName, InstallLogAction.CLEAR_CACHE, false, err.message.orEmpty())
         }
 
     override suspend fun compileApp(packageName: String, mode: DexoptMode): Result<Unit> {
         val filter = mode.compilerFilter ?: return Result.success(Unit)
         return runCatching {
-            rootBridge.compilePackage(packageName, filter)
+            val out = shell.compilePackage(packageName, filter)
+            logAction(packageName, InstallLogAction.DEXOPT, true, "$filter: $out")
+        }.onFailure { err ->
+            logAction(packageName, InstallLogAction.DEXOPT, false, "$filter: ${err.message.orEmpty()}")
         }
     }
+
+    override suspend fun deployObbFiles(packageName: String, stagedFiles: List<String>): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                var deployed = 0
+                val errors = mutableListOf<String>()
+                for (srcPath in stagedFiles) {
+                    val src = File(srcPath)
+                    if (!src.isFile) continue
+                    val ok = runCatching {
+                        shell.deployObb(packageName, src.absolutePath, src.name)
+                    }.recoverCatching { shellErr ->
+                        val dstDir = File("/storage/emulated/0/Android/obb/$packageName").apply { mkdirs() }
+                        val dst = File(dstDir, src.name)
+                        if (!dstDir.canWrite()) throw shellErr
+                        src.copyTo(dst, overwrite = true)
+                        dst.absolutePath
+                    }
+                    if (ok.isSuccess) {
+                        deployed += 1
+                        runCatching { src.delete() }
+                    } else {
+                        errors += "${src.name}: ${ok.exceptionOrNull()?.message ?: "failed"}"
+                    }
+                }
+                if (errors.isNotEmpty() && deployed == 0) {
+                    error(errors.joinToString("; "))
+                }
+                logAction(
+                    packageName = packageName,
+                    action = InstallLogAction.OBB,
+                    success = errors.isEmpty(),
+                    message = if (errors.isEmpty()) "Deployed $deployed OBB file(s)" else "Deployed $deployed; ${errors.joinToString("; ")}",
+                )
+                deployed
+            }.onFailure { err ->
+                logAction(packageName, InstallLogAction.OBB, false, err.message.orEmpty())
+            }
+        }
 
     override suspend fun extractApk(
         packageName: String,
@@ -101,7 +158,34 @@ internal class AndroidPackageToolsRepositoryImpl(
                 val target = File(File(baseDir, "AppMarketX/Extracted").apply { mkdirs() }, fileName)
                 target.outputStream().use(writeStream)
             }
-            "Downloads/AppMarketX/Extracted/$fileName"
+            val relPath = "Downloads/AppMarketX/Extracted/$fileName"
+            logAction(packageName, InstallLogAction.EXTRACT, true, relPath, displayName)
+            relPath
+        }.onFailure { err ->
+            logAction(packageName, InstallLogAction.EXTRACT, false, err.message.orEmpty(), displayName)
+        }
+    }
+
+    private suspend fun logAction(
+        packageName: String,
+        action: InstallLogAction,
+        success: Boolean,
+        message: String,
+        displayName: String = packageName,
+    ) {
+        runCatching {
+            logs.append(
+                InstallLogEntry(
+                    id = UUID.randomUUID().toString(),
+                    timestamp = System.currentTimeMillis(),
+                    packageName = packageName,
+                    displayName = displayName,
+                    action = action,
+                    success = success,
+                    mode = if (action == InstallLogAction.EXTRACT) "LOCAL" else shell.activeModeLabel(),
+                    message = message,
+                )
+            )
         }
     }
 

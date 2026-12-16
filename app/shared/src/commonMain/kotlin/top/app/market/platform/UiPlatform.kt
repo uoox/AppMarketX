@@ -21,6 +21,8 @@ interface UiPlatform {
 
     fun pickLocalPackages(): Boolean = false
 
+    fun openLocalPackagesForInstall(pathsOrUris: List<String>): Boolean = false
+
     fun openPackageAppInfo(packageName: String): Boolean = false
 
     fun openDefaultAppsSettings(): Boolean = false

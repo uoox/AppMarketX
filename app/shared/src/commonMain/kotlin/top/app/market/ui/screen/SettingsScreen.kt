@@ -66,6 +66,8 @@ import top.app.market.resources.ignored_apps_summary
 import top.app.market.resources.install_local_package
 import top.app.market.resources.install_local_package_summary
 import top.app.market.resources.install_local_unavailable
+import top.app.market.resources.install_logs
+import top.app.market.resources.install_logs_summary
 import top.app.market.resources.installer_delta_fallback_notice
 import top.app.market.resources.installer_delta_fallback_notice_summary
 import top.app.market.resources.installer_delta_update
@@ -222,6 +224,7 @@ fun SettingsTab(
     onNavigateManualUpdate: () -> Unit,
     onNavigateUpdateHistory: () -> Unit,
     onNavigateSavedPackages: () -> Unit,
+    onNavigateInstallLogs: () -> Unit = {},
     onNavigateDownloadingApps: () -> Unit,
     onNavigateInstalledApps: () -> Unit = {},
     onNavigateAbout: () -> Unit,
@@ -321,6 +324,7 @@ fun SettingsTab(
         onNavigateManualUpdate = onNavigateManualUpdate,
         onNavigateUpdateHistory = onNavigateUpdateHistory,
         onNavigateSavedPackages = onNavigateSavedPackages,
+        onNavigateInstallLogs = onNavigateInstallLogs,
         onNavigateDownloadingApps = onNavigateDownloadingApps,
         onNavigateInstalledApps = onNavigateInstalledApps,
         onNavigateAbout = onNavigateAbout,
@@ -646,6 +650,13 @@ fun SettingsTab(
                                                 onClick = onNavigateSavedPackages,
                                             )
                                         }
+                                        item(key = "install-logs") {
+                                            ArrowPreference(
+                                                title = stringResource(Res.string.install_logs),
+                                                summary = stringResource(Res.string.install_logs_summary),
+                                                onClick = onNavigateInstallLogs,
+                                            )
+                                        }
                                         item(key = "installer-section") {
                                             ArrowPreference(
                                                 title = stringResource(Res.string.installer_section),
@@ -953,6 +964,7 @@ private fun settingsSearchEntries(
     onNavigateManualUpdate: () -> Unit,
     onNavigateUpdateHistory: () -> Unit,
     onNavigateSavedPackages: () -> Unit,
+    onNavigateInstallLogs: () -> Unit = {},
     onNavigateDownloadingApps: () -> Unit,
     onNavigateInstalledApps: () -> Unit,
     onNavigateAbout: () -> Unit,
@@ -1197,6 +1209,13 @@ private fun settingsSearchEntries(
                     title = stringResource(Res.string.saved_packages),
                     summary = stringResource(Res.string.saved_packages_summary),
                     onClick = onNavigateSavedPackages,
+                )
+            )
+            add(
+                SettingsSearchEntry.Link(
+                    title = stringResource(Res.string.install_logs),
+                    summary = stringResource(Res.string.install_logs_summary),
+                    onClick = onNavigateInstallLogs,
                 )
             )
             if (appManagementSupported) {

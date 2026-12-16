@@ -145,6 +145,13 @@ internal class InstallerPreferencesRepositoryImpl(
         preferences.put(InstallerPreferenceKeys.AutoApproveConfirmSessions, enabled)
     }
 
+    override suspend fun autoDeleteSourceApk(): Boolean =
+        preferences.read(InstallerPreferenceKeys.AutoDeleteSourceApk)
+
+    override suspend fun setAutoDeleteSourceApk(enabled: Boolean) {
+        preferences.put(InstallerPreferenceKeys.AutoDeleteSourceApk, enabled)
+    }
+
     override suspend fun installOptions(): InstallOptions = InstallOptions(
         disableVerification = preferences.read(InstallerPreferenceKeys.DisableVerification),
         allowDowngrade = preferences.read(InstallerPreferenceKeys.AllowDowngrade),

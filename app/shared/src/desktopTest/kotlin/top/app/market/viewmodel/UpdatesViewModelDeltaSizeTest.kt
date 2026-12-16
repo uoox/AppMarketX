@@ -74,8 +74,31 @@ class UpdatesViewModelDeltaSizeTest {
         assertEquals(0L, merged.deltaSize)
     }
 
+    @Test
+    fun combinePinnedUpdatesRoutesStrictlyToPinnedSource() {
+        val oppoA = app(deltaSize = 0L, packageName = "com.a", source = AppSource.OPPO, versionCode = 10L)
+        val oppoB = app(deltaSize = 0L, packageName = "com.b", source = AppSource.OPPO, versionCode = 5L)
+        val oppoC = app(deltaSize = 0L, packageName = "com.c", source = AppSource.OPPO, versionCode = 3L)
+        val miB = app(deltaSize = 0L, packageName = "com.b", source = AppSource.XIAOMI, versionCode = 6L)
+
+        val merged = combinePinnedUpdates(
+            defaultSource = AppSource.OPPO,
+            bySource = mapOf(
+                AppSource.OPPO to listOf(oppoA, oppoB, oppoC),
+                AppSource.XIAOMI to listOf(miB),
+            ),
+            pinned = mapOf(
+                "com.b" to AppSource.XIAOMI,
+                "com.c" to AppSource.XIAOMI,
+            ),
+        )
+
+        assertEquals(listOf("com.a" to AppSource.OPPO, "com.b" to AppSource.XIAOMI), merged.map { it.packageName to it.source })
+    }
+
     private fun app(
         deltaSize: Long,
+        packageName: String = "com.example.app",
         displayName: String = "App",
         versionCode: Long = 2L,
         installedVersionCode: Long = 1L,
@@ -85,7 +108,7 @@ class UpdatesViewModelDeltaSizeTest {
         source: AppSource = AppSource.XIAOMI,
     ) = MarketAppInfo(
         appId = 1L,
-        packageName = "com.example.app",
+        packageName = packageName,
         displayName = displayName,
         publisherName = "Example",
         versionName = "2.0",

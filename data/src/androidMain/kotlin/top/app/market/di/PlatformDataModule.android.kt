@@ -10,6 +10,7 @@ import top.app.market.data.install.RemotePackageDownloader
 import top.app.market.data.install.ThirdPartyInstallEngine
 import top.app.market.data.install.backend.InstallerBackendSelector
 import top.app.market.data.install.backend.PrivilegedPackageInstallerFactory
+import top.app.market.data.install.backend.PrivilegedShellRunner
 import top.app.market.data.install.backend.RootInstallerBackend
 import top.app.market.data.install.backend.ShizukuInstallerBackend
 import top.app.market.data.install.backend.StandardInstallerBackend
@@ -25,6 +26,7 @@ import top.app.market.data.install.platform.SavedPackageInstallLauncher
 import top.app.market.data.install.storage.ArtifactStagingStore
 import top.app.market.data.install.storage.MediaStorePackageStore
 import top.app.market.data.install.storage.SavedPackageIndex
+import top.app.market.data.install.storage.SourcePackageDeleter
 import top.app.market.data.install.task.InstallTaskStore
 import top.app.market.data.local.PreferencesDataSource
 import top.app.market.data.local.PreferencesDataSourceImpl
@@ -41,6 +43,7 @@ import top.app.market.data.remote.xiaomi.platform.DeviceDefaultsDataSource
 import top.app.market.data.remote.xiaomi.platform.XiaomiDeviceIdentityDataSource
 import top.app.market.data.repository.AndroidDownloadDataSource
 import top.app.market.data.repository.AndroidInstallerDiscoveryRepositoryImpl
+import top.app.market.data.repository.AndroidLocalPackageRepositoryImpl
 import top.app.market.data.repository.AndroidPackageToolsRepositoryImpl
 import top.app.market.data.repository.InstallerPreferencesRepositoryImpl
 import top.app.market.data.repository.PackageRepositoryImpl
@@ -50,6 +53,7 @@ import top.app.market.domain.repository.InstalledApkHashRepository
 import top.app.market.domain.repository.InstalledPackagesRepository
 import top.app.market.domain.repository.InstallerDiscoveryRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
+import top.app.market.domain.repository.LocalPackageRepository
 import top.app.market.domain.repository.PackageRepository
 import top.app.market.domain.repository.PackageToolsRepository
 import top.app.market.domain.repository.SavedPackageRepository
@@ -84,7 +88,10 @@ internal actual val platformDataModule: Module = module {
     singleOf(::PackageStagingDownloader)
     singleOf(::PrivilegedPackageInstallerFactory)
     singleOf(::RootBinderBridge)
+    singleOf(::PrivilegedShellRunner)
+    singleOf(::SourcePackageDeleter)
     singleOf(::AndroidPackageToolsRepositoryImpl) { bind<PackageToolsRepository>() }
+    singleOf(::AndroidLocalPackageRepositoryImpl) { bind<LocalPackageRepository>() }
     singleOf(::StandardInstallerBackend)
     singleOf(::RootInstallerBackend)
     singleOf(::ShizukuInstallerBackend)

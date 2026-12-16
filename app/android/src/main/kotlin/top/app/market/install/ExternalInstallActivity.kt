@@ -97,7 +97,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
             val batch: InspectedExternalBatch,
             val initialOptions: InstallOptions,
             val privileged: Boolean,
-            val isRoot: Boolean,
+            val initialDeleteSource: Boolean,
         ) : UiState
     }
 
@@ -130,19 +130,57 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
             return
         }
 
+        val localTargets = incoming.getStringArrayListExtra(EXTRA_LOCAL_TARGETS).orEmpty()
         val uris = collectUris(incoming)
-        if (uris.isEmpty()) {
+        if (uris.isEmpty() && localTargets.isEmpty()) {
             finishNoAnim()
             return
         }
 
         val opened = mutableListOf<OpenedExternalSource>()
+        for (rawTarget in localTargets) {
+            if (rawTarget.startsWith("content://")) {
+                val uri = runCatching { Uri.parse(rawTarget) }.getOrNull() ?: continue
+                val pfd = runCatching { contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: continue
+                val (name, size) = queryMeta(uri)
+                opened += OpenedExternalSource(
+                    descriptor = pfd,
+                    nameHint = name ?: uri.lastPathSegment,
+                    sourceUri = rawTarget,
+                    sizeHint = size,
+                )
+            } else {
+                val path = rawTarget.removePrefix("file://")
+                val file = java.io.File(path)
+                if (file.isFile && file.canRead()) {
+                    val pfd = runCatching { android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
+                    if (pfd != null) {
+                        opened += OpenedExternalSource(
+                            descriptor = pfd,
+                            nameHint = file.name,
+                            sourceUri = Uri.fromFile(file).toString(),
+                            privilegedPath = path,
+                            sizeHint = file.length(),
+                        )
+                        continue
+                    }
+                }
+                opened += OpenedExternalSource(
+                    descriptor = null,
+                    nameHint = file.name,
+                    privilegedPath = path,
+                )
+            }
+        }
         for (uri in uris) {
             val pfd = runCatching { contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
             if (pfd != null) {
+                val (name, size) = queryMeta(uri)
                 opened += OpenedExternalSource(
                     descriptor = pfd,
-                    nameHint = queryDisplayName(uri) ?: uri.lastPathSegment,
+                    nameHint = name ?: uri.lastPathSegment,
+                    sourceUri = uri.toString(),
+                    sizeHint = size,
                 )
             }
         }
@@ -152,12 +190,13 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
             return
         }
 
-        val forcePreview = incoming.getBooleanExtra(EXTRA_FORCE_PREVIEW, false)
+        val forcePreview = localTargets.isNotEmpty() || incoming.getBooleanExtra(EXTRA_FORCE_PREVIEW, false)
         activityScope.launch {
             val silent = runCatching { preferences.externalSilentInstall() }.getOrDefault(true)
             val confirmOnMismatch = runCatching { preferences.externalConfirmOnMismatch() }.getOrDefault(true)
+            val autoDelete = runCatching { preferences.autoDeleteSourceApk() }.getOrDefault(true)
             if (!forcePreview && silent && !confirmOnMismatch) {
-                handler.submitSources(opened)
+                handler.submitSources(opened, deleteSourcesAfterInstall = autoDelete)
                 finishNoAnim()
                 return@launch
             }
@@ -204,6 +243,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                     selectedPackageNames = allPackages,
                     options = null,
                     uninstallMismatched = false,
+                    deleteSourcesAfterInstall = autoDelete,
                     silentToast = true,
                 )
                 finishNoAnim()
@@ -216,7 +256,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                 batch = batch,
                 initialOptions = initialOptions,
                 privileged = mode == InstallerMode.ROOT || mode == InstallerMode.SHIZUKU,
-                isRoot = mode == InstallerMode.ROOT,
+                initialDeleteSource = autoDelete,
             )
             attachPreviewContent()
         }
@@ -253,7 +293,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                     ExternalInstallOverlay(
                         state = state,
                         onDismiss = ::finishAndDiscard,
-                        onConfirm = { batchId, selected, options, uninstallMismatched ->
+                        onConfirm = { batchId, selected, options, uninstallMismatched, deleteSource ->
                             activityScope.launch {
                                 activeBatchId = null
                                 handler.commitBatch(
@@ -261,6 +301,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                                     selectedPackageNames = selected,
                                     options = options,
                                     uninstallMismatched = uninstallMismatched,
+                                    deleteSourcesAfterInstall = deleteSource,
                                     silentToast = false,
                                 )
                                 finishNoAnim()
@@ -323,21 +364,25 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
         return result.toList()
     }
 
-    private fun queryDisplayName(uri: Uri): String? {
-        if (uri.scheme != "content") return uri.lastPathSegment
+    private fun queryMeta(uri: Uri): Pair<String?, Long> {
+        if (uri.scheme != "content") return uri.lastPathSegment to -1L
         return runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
                 ?.use { cursor: Cursor ->
-                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                    if (cursor.moveToFirst()) {
+                        val name = cursor.getString(0)
+                        val size = if (cursor.isNull(1)) -1L else cursor.getLong(1)
+                        name to size
+                    } else null to -1L
                 }
-        }.getOrNull()
+        }.getOrNull() ?: (null to -1L)
     }
 
     @Composable
     private fun ExternalInstallOverlay(
         state: UiState,
         onDismiss: () -> Unit,
-        onConfirm: (String, Set<String>, InstallOptions, Boolean) -> Unit,
+        onConfirm: (String, Set<String>, InstallOptions, Boolean, Boolean) -> Unit,
     ) {
         Box(
             modifier = Modifier
@@ -376,7 +421,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                         batch = state.batch,
                         initialOptions = state.initialOptions,
                         privileged = state.privileged,
-                        isRoot = state.isRoot,
+                        initialDeleteSource = state.initialDeleteSource,
                         onDismiss = onDismiss,
                         onConfirm = onConfirm,
                     )
@@ -390,9 +435,9 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
         batch: InspectedExternalBatch,
         initialOptions: InstallOptions,
         privileged: Boolean,
-        isRoot: Boolean,
+        initialDeleteSource: Boolean,
         onDismiss: () -> Unit,
-        onConfirm: (String, Set<String>, InstallOptions, Boolean) -> Unit,
+        onConfirm: (String, Set<String>, InstallOptions, Boolean, Boolean) -> Unit,
     ) {
         var selectedPackages by remember(batch.batchId) {
             mutableStateOf(batch.apps.mapTo(mutableSetOf()) { it.packageName }.toSet())
@@ -400,6 +445,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
         var options by remember(batch.batchId) { mutableStateOf(initialOptions) }
         var showAdvanced by remember(batch.batchId) { mutableStateOf(false) }
         var uninstallMismatched by remember(batch.batchId) { mutableStateOf(false) }
+        var deleteSource by remember(batch.batchId) { mutableStateOf(initialDeleteSource) }
         var submitting by remember(batch.batchId) { mutableStateOf(false) }
 
         val isBatch = batch.apps.size > 1
@@ -455,7 +501,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                 SingleAppDetail(app = batch.apps.first(), smartAbi = options.smartAbiOverride)
             }
 
-            if (hasSelectedMismatch && isRoot) {
+            if (hasSelectedMismatch && privileged) {
                 OptionToggleRow(
                     label = "卸载签名冲突的旧版后重装（清除数据）",
                     checked = uninstallMismatched,
@@ -463,6 +509,12 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                     onToggle = { uninstallMismatched = !uninstallMismatched },
                 )
             }
+
+            OptionToggleRow(
+                label = "安装成功后自动删除原安装包",
+                checked = deleteSource,
+                onToggle = { deleteSource = !deleteSource },
+            )
 
             if (privileged) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -531,7 +583,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                     onClick = {
                         if (submitting || selectedPackages.isEmpty()) return@AppButton
                         submitting = true
-                        onConfirm(batch.batchId, selectedPackages, options, uninstallMismatched)
+                        onConfirm(batch.batchId, selectedPackages, options, uninstallMismatched, deleteSource)
                     },
                     enabled = selectedPackages.isNotEmpty() && !submitting,
                     colors = ButtonDefaults.buttonColorsPrimary(),
@@ -593,6 +645,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
             val sizeText = buildString {
                 append(formatSize(app.totalSizeBytes))
                 if (app.splitCount > 0) append(" · 含 ${app.splitCount} 个分包")
+                if (app.obbCount > 0) append(" · 含 ${app.obbCount} 个 OBB (${formatSize(app.obbSizeBytes)})")
             }
             val abiText = if (smartAbi && !app.abiOverride.isNullOrBlank()) {
                 "${app.abiSummary} → ${app.abiOverride}"
@@ -793,6 +846,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
 
     companion object {
         const val EXTRA_FORCE_PREVIEW = "extra_force_preview"
+        const val EXTRA_LOCAL_TARGETS = "extra_local_targets"
         private const val ACTION_CONFIRM_INSTALL = "android.content.pm.action.CONFIRM_INSTALL"
     }
 }

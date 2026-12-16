@@ -30,6 +30,8 @@ import top.app.market.resources.app_extract_failed
 import top.app.market.resources.app_extract_success
 import top.app.market.resources.app_uninstall_failed
 import top.app.market.resources.app_uninstall_success
+import top.app.market.resources.batch_extract_done
+import top.app.market.resources.batch_uninstall_done
 
 @Immutable
 data class InstalledAppsUiState(
@@ -42,7 +44,12 @@ data class InstalledAppsUiState(
     val totalCount: Int = 0,
     val toolsSupported: Boolean = false,
     val apps: List<InstalledPackage> = emptyList(),
-)
+    val selectedPackages: Set<String> = emptySet(),
+    val busy: Boolean = false,
+    val pinnedSources: Map<String, AppSource> = emptyMap(),
+) {
+    val selectionMode: Boolean get() = selectedPackages.isNotEmpty()
+}
 
 private data class RawInstalledApps(
     val loading: Boolean = true,
@@ -62,6 +69,8 @@ class InstalledAppsViewModel(
     private val _raw = MutableStateFlow(RawInstalledApps())
     private val _query = MutableStateFlow("")
     private val _showSystemApps = MutableStateFlow(false)
+    private val _selectedPackages = MutableStateFlow<Set<String>>(emptySet())
+    private val _busy = MutableStateFlow(false)
     private var loadJob: Job? = null
 
     val uiState: StateFlow<InstalledAppsUiState> =
@@ -70,7 +79,9 @@ class InstalledAppsViewModel(
             _query,
             _showSystemApps,
             prefs.updateSource,
-        ) { raw, query, showSystemApps, updateSource ->
+            combine(_selectedPackages, _busy, prefs.pinnedUpdateSources, ::Triple),
+        ) { raw, query, showSystemApps, updateSource, extra ->
+            val (selected, busy, pinned) = extra
             val trimmed = query.trim()
             val visibleByType = if (showSystemApps) raw.all else raw.all.filterNot { it.isSystemApp }
             val filtered = if (trimmed.isEmpty()) {
@@ -81,6 +92,7 @@ class InstalledAppsViewModel(
                         pkg.packageName.contains(trimmed, ignoreCase = true)
                 }
             }
+            val existingNames = raw.all.mapTo(HashSet(raw.all.size)) { it.packageName }
             InstalledAppsUiState(
                 loading = raw.loading,
                 appListPermissionRequired = raw.appListPermissionRequired,
@@ -91,6 +103,9 @@ class InstalledAppsViewModel(
                 totalCount = visibleByType.size,
                 toolsSupported = tools.supported,
                 apps = filtered,
+                selectedPackages = selected.filterTo(LinkedHashSet()) { it in existingNames },
+                busy = busy,
+                pinnedSources = pinned,
             )
         }
             .stateIn(viewModelScope, SharingStarted.Eagerly, InstalledAppsUiState(toolsSupported = tools.supported))
@@ -186,6 +201,74 @@ class InstalledAppsViewModel(
             tools.clearAppCache(pkg.packageName)
                 .onSuccess { uiPlatform.showToast(getString(Res.string.app_clear_cache_success, label)) }
                 .onFailure { err -> uiPlatform.showToast(getString(Res.string.app_clear_cache_failed, err.message ?: "")) }
+        }
+    }
+
+    fun toggleSelection(packageName: String) {
+        if (!tools.supported) return
+        _selectedPackages.update { current ->
+            if (packageName in current) current - packageName else current + packageName
+        }
+    }
+
+    fun selectAll() {
+        if (!tools.supported) return
+        _selectedPackages.value = uiState.value.apps.mapTo(LinkedHashSet()) { it.packageName }
+    }
+
+    fun clearSelection() {
+        _selectedPackages.value = emptySet()
+    }
+
+    fun setPinnedUpdateSource(packageName: String, source: AppSource?) {
+        viewModelScope.launch {
+            prefs.setPinnedUpdateSource(packageName, source)
+        }
+    }
+
+    fun extractSelected() {
+        if (!tools.supported || _busy.value) return
+        val selected = _selectedPackages.value
+        val targets = _raw.value.all.filter { it.packageName in selected }
+        if (targets.isEmpty()) return
+        _busy.value = true
+        viewModelScope.launch {
+            var success = 0
+            try {
+                targets.forEach { pkg ->
+                    val label = pkg.displayName.ifBlank { pkg.packageName }
+                    if (tools.extractApk(pkg.packageName, label, pkg.versionName).isSuccess) {
+                        success += 1
+                    }
+                }
+                _selectedPackages.value = emptySet()
+                uiPlatform.showToast(getString(Res.string.batch_extract_done, success, targets.size))
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    fun uninstallSelected(keepData: Boolean) {
+        if (!tools.supported || _busy.value) return
+        val selected = _selectedPackages.value
+        val targets = _raw.value.all.filter { it.packageName in selected }
+        if (targets.isEmpty()) return
+        _busy.value = true
+        viewModelScope.launch {
+            var success = 0
+            try {
+                targets.forEach { pkg ->
+                    if (tools.silentUninstall(pkg.packageName, keepData).isSuccess) {
+                        success += 1
+                    }
+                }
+                _selectedPackages.value = emptySet()
+                uiPlatform.showToast(getString(Res.string.batch_uninstall_done, success, targets.size))
+                reload(showLoading = false)
+            } finally {
+                _busy.value = false
+            }
         }
     }
 }

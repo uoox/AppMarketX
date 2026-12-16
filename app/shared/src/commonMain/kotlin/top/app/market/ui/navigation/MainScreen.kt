@@ -282,6 +282,7 @@ fun MainPage(
                     onNavigateManualUpdate = { navigator.push(Route.ManualUpdate) },
                     onNavigateUpdateHistory = { navigator.push(Route.UpdateHistory) },
                     onNavigateSavedPackages = { navigator.push(Route.SavedPackages) },
+                    onNavigateInstallLogs = { navigator.push(Route.InstallLogs) },
                     onNavigateDownloadingApps = { navigator.push(Route.DownloadingApps) },
                     onNavigateInstalledApps = { navigator.push(Route.InstalledApps) },
                     onNavigateAbout = { navigator.push(Route.About) },

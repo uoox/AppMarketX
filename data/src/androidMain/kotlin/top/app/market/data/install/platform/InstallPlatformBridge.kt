@@ -27,12 +27,20 @@ interface ExternalPackageInstallLauncher {
         versionCode: Long,
         artifacts: List<ExternalStagedArtifact>,
         optionsOverride: InstallOptions? = null,
+        sourceDeleteUri: String? = null,
+        sourceDeletePath: String? = null,
+        sourceDeleteName: String? = null,
+        sourceDeleteSize: Long = -1L,
+        stagedObbFiles: List<String> = emptyList(),
     )
 }
 
 data class OpenedExternalSource(
-    val descriptor: ParcelFileDescriptor,
+    val descriptor: ParcelFileDescriptor?,
     val nameHint: String?,
+    val sourceUri: String? = null,
+    val privilegedPath: String? = null,
+    val sizeHint: Long = -1L,
 )
 
 data class InspectedExternalApp(
@@ -52,6 +60,8 @@ data class InspectedExternalApp(
     val installedSignatureSha256: String?,
     val signatureMatches: Boolean?,
     val iconPath: String?,
+    val obbCount: Int = 0,
+    val obbSizeBytes: Long = 0L,
 ) {
     val isInstalled: Boolean get() = installedVersionCode != null
     val isDowngrade: Boolean get() = installedVersionCode != null && versionCode > 0L && versionCode < installedVersionCode
@@ -67,13 +77,14 @@ data class InspectedExternalBatch(
 }
 
 interface ExternalPackageHandler {
-    fun submitSources(sources: List<OpenedExternalSource>)
+    fun submitSources(sources: List<OpenedExternalSource>, deleteSourcesAfterInstall: Boolean = false)
     suspend fun inspectSources(sources: List<OpenedExternalSource>): Result<InspectedExternalBatch>
     suspend fun commitBatch(
         batchId: String,
         selectedPackageNames: Set<String>,
         options: InstallOptions?,
         uninstallMismatched: Boolean = false,
+        deleteSourcesAfterInstall: Boolean = false,
         silentToast: Boolean = true,
     ): Int
     fun discardBatch(batchId: String)

@@ -53,6 +53,9 @@ sealed interface Route : NavKey {
     data object InstallerSettings : Route
 
     @Serializable
+    data object InstallLogs : Route
+
+    @Serializable
     data object About : Route
 
     @Serializable

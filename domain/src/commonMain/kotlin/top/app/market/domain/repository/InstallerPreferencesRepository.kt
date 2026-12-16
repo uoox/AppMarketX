@@ -52,6 +52,8 @@ interface InstallerPreferencesRepository {
     suspend fun setExternalConfirmOnMismatch(enabled: Boolean) {}
     suspend fun autoApproveConfirmSessions(): Boolean = true
     suspend fun setAutoApproveConfirmSessions(enabled: Boolean) {}
+    suspend fun autoDeleteSourceApk(): Boolean = true
+    suspend fun setAutoDeleteSourceApk(enabled: Boolean) {}
 
     suspend fun installOptions(): InstallOptions = InstallOptions()
     suspend fun setInstallOptions(options: InstallOptions) {}

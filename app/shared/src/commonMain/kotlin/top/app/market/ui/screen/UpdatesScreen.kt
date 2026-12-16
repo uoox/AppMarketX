@@ -48,12 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.app.market.domain.model.download.DownloadState
+import top.app.market.domain.model.market.AppSource
 import top.app.market.domain.model.market.MarketAppInfo
 import top.app.market.platform.UiPlatform
 import top.app.market.resources.Res
 import top.app.market.resources.app_list_permission_refresh_hint
 import top.app.market.resources.app_list_permission_required
 import top.app.market.resources.back
+import top.app.market.resources.cancel
 import top.app.market.resources.collapse_change_log
 import top.app.market.resources.expand_change_log
 import top.app.market.resources.go_to_settings
@@ -64,6 +66,11 @@ import top.app.market.resources.nav_updates
 import top.app.market.resources.no_change_log
 import top.app.market.resources.no_updates
 import top.app.market.resources.num_updates_pending
+import top.app.market.resources.pin_update_source
+import top.app.market.resources.pin_update_source_cleared
+import top.app.market.resources.pin_update_source_follow_default
+import top.app.market.resources.pin_update_source_saved
+import top.app.market.resources.pin_update_source_tag
 import top.app.market.resources.update
 import top.app.market.resources.update_all
 import top.app.market.resources.update_check_failed
@@ -81,24 +88,34 @@ import top.app.market.ui.component.MainTabScaffold
 import top.app.market.ui.component.MarketEmptyState
 import top.app.market.ui.component.PageHorizontalPadding
 import top.app.market.ui.component.PageVerticalPadding
+import top.app.market.ui.component.blur.panelBlur
 import top.app.market.ui.model.AppActionKind
 import top.app.market.ui.navigation.AppDetailPreloadManager
 import top.app.market.ui.util.appDisplayName
+import top.app.market.ui.util.appSourceLabel
 import top.app.market.ui.util.formatSize
 import top.app.market.viewmodel.UpdatesViewModel
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.blur.MaterialBlurDefaults
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Back
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.suqi8.coui.kmp.layout.DialogDefaults
+import io.github.suqi8.coui.kmp.layout.ListDialogItem
+import io.github.suqi8.coui.kmp.overlay.OverlaySingleChoiceDialog
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.overScrollVertical
 import io.github.suqi8.coui.kmp.utils.rememberCOUIFlingBehavior
@@ -116,7 +133,15 @@ fun UpdatesTab(
     val preloadManager = koinInject<AppDetailPreloadManager>()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val downloadStates = viewModel.downloadStates.collectAsStateWithLifecycle()
+    val pinnedSources by viewModel.pinnedUpdateSources.collectAsStateWithLifecycle()
+    val defaultUpdateSource by viewModel.updateSource.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    var pinningApp by remember { mutableStateOf<MarketAppInfo?>(null) }
+    var retainedPinningApp by remember { mutableStateOf<MarketAppInfo?>(null) }
+    LaunchedEffect(pinningApp) {
+        if (pinningApp != null) retainedPinningApp = pinningApp
+    }
 
     val updatesByKey = remember(state.updates) { state.updates.associate { it.packageName as Any to it } }
     LaunchedEffect(isCurrentPage, listState, updatesByKey) {
@@ -194,11 +219,13 @@ fun UpdatesTab(
                 UpdatesContent.Cards -> UpdatesCardList(
                     updates = state.updates,
                     downloadStates = downloadStates,
+                    pinnedSources = pinnedSources,
                     listState = listState,
                     listPadding = listPadding,
                     scrollPadding = scrollPadding,
                     viewModel = viewModel,
                     onOpenDetail = onOpenDetail,
+                    onPinUpdateSource = { pinningApp = it },
                     modifier = Modifier
                         .fillMaxHeight()
                         .scrollEndHaptic()
@@ -206,6 +233,49 @@ fun UpdatesTab(
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
                 )
             }
+        }
+        val activePinning = pinningApp ?: retainedPinningApp
+        if (activePinning != null) {
+            val blur = panelBlur(MaterialBlurDefaults::dialog)
+            val options = remember { AppSource.entries.filter { it.capabilities.supportsUpdates } }
+            val defaultLabel = appSourceLabel(defaultUpdateSource)
+            val optionLabels = options.map { appSourceLabel(it) }
+            val dialogItems = buildList {
+                add(ListDialogItem(text = stringResource(Res.string.pin_update_source_follow_default, defaultLabel)))
+                optionLabels.forEach { add(ListDialogItem(text = it)) }
+            }
+            val currentPinned = pinnedSources[activePinning.packageName]
+            val selectedIndex = if (currentPinned == null) 0 else options.indexOf(currentPinned).let { if (it >= 0) it + 1 else 0 }
+            OverlaySingleChoiceDialog(
+                show = pinningApp != null,
+                items = dialogItems,
+                selectedIndex = selectedIndex,
+                onSelectedIndexChange = { index ->
+                    val target = pinningApp ?: return@OverlaySingleChoiceDialog
+                    pinningApp = null
+                    val chosen = if (index <= 0) null else options.getOrNull(index - 1)
+                    val chosenLabel = if (index <= 0) null else optionLabels.getOrNull(index - 1)
+                    viewModel.setPinnedUpdateSource(target.packageName, chosen)
+                    val appName = target.displayName.ifBlank { target.packageName }
+                    coroutineScope.launch {
+                        val toast = if (chosenLabel == null) {
+                            getString(Res.string.pin_update_source_cleared, appName)
+                        } else {
+                            getString(Res.string.pin_update_source_saved, appName, chosenLabel)
+                        }
+                        uiPlatform.showToast(toast)
+                    }
+                },
+                backgroundModifier = blur?.backgroundModifier ?: Modifier,
+                backgroundColor = blur?.backgroundColor ?: DialogDefaults.backgroundColor(),
+                materialStroke = blur != null,
+                title = stringResource(Res.string.pin_update_source),
+                negative = DialogButtonBarAction(
+                    text = stringResource(Res.string.cancel),
+                    onClick = { pinningApp = null },
+                ),
+                onDismissRequest = { pinningApp = null },
+            )
         }
     }
 }
@@ -216,11 +286,13 @@ private enum class UpdatesContent { Loading, PermissionRequired, Error, Empty, C
 private fun UpdatesCardList(
     updates: List<MarketAppInfo>,
     downloadStates: State<Map<String, DownloadState>>,
+    pinnedSources: Map<String, AppSource>,
     listState: LazyListState,
     listPadding: PaddingValues,
     scrollPadding: PaddingValues,
     viewModel: UpdatesViewModel,
     onOpenDetail: (MarketAppInfo) -> Unit,
+    onPinUpdateSource: (MarketAppInfo) -> Unit,
     modifier: Modifier,
 ) {
     val updateActionText = stringResource(Res.string.update)
@@ -287,12 +359,14 @@ private fun UpdatesCardList(
                     UpdateItemRow(
                         app = app,
                         downloadState = downloadState,
+                        pinnedSource = pinnedSources[packageName],
                         onOpenDetail = { onOpenDetail(app) },
                         onAction = { viewModel.download(app) },
                         onInstallDownloaded = viewModel::installDownloaded,
                         onCancel = viewModel::cancelDownload,
                         onIgnoreOnce = { viewModel.ignoreOnce(app) },
                         onIgnorePermanent = { viewModel.ignorePermanently(app) },
+                        onPinUpdateSource = { onPinUpdateSource(app) },
                         actionText = updateActionText,
                     )
                 }
@@ -352,6 +426,7 @@ internal val WhitespaceRegex = Regex("\\s+")
 private fun UpdateItemRow(
     app: MarketAppInfo,
     downloadState: DownloadState?,
+    pinnedSource: AppSource?,
     actionText: String,
     onOpenDetail: () -> Unit,
     onAction: () -> Unit,
@@ -359,6 +434,7 @@ private fun UpdateItemRow(
     onCancel: (String) -> Unit,
     onIgnoreOnce: () -> Unit,
     onIgnorePermanent: () -> Unit,
+    onPinUpdateSource: () -> Unit,
 ) {
     var expanded by remember(app.packageName, app.versionCode) { mutableStateOf(false) }
     val changeLog = app.changeLog.ifBlank { stringResource(Res.string.no_change_log) }
@@ -422,12 +498,23 @@ private fun UpdateItemRow(
                             color = COUITheme.colorScheme.labelSecondaryVariant,
                         )
                     }
-                    Text(
-                        text = updateSizeText(app),
-                        maxLines = 1,
-                        style = COUITheme.textStyles.bodyM.copy(lineHeight = 18.sp),
-                        color = COUITheme.colorScheme.labelSecondaryVariant,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = updateSizeText(app),
+                            maxLines = 1,
+                            style = COUITheme.textStyles.bodyM.copy(lineHeight = 18.sp),
+                            color = COUITheme.colorScheme.labelSecondaryVariant,
+                        )
+                        if (pinnedSource != null) {
+                            ScreenStatusBadge(
+                                text = stringResource(Res.string.pin_update_source_tag, appSourceLabel(pinnedSource)),
+                                color = COUITheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
             }
             AppActionButton(
@@ -506,6 +593,16 @@ private fun UpdateItemRow(
                             interactionSource = null,
                             indication = null,
                             onClick = onIgnorePermanent,
+                        ),
+                        color = COUITheme.colorScheme.primary,
+                        style = changeLogStyle,
+                    )
+                    Text(
+                        text = stringResource(Res.string.pin_update_source),
+                        modifier = Modifier.clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = onPinUpdateSource,
                         ),
                         color = COUITheme.colorScheme.primary,
                         style = changeLogStyle,

@@ -49,9 +49,12 @@ data class InstallerSettingsUiState(
     val toolsSupported: Boolean = false,
     val rootStatus: Boolean? = null,
     val checkingRoot: Boolean = false,
+    val shizukuStatus: Boolean? = null,
+    val checkingShizuku: Boolean = false,
     val externalSilentInstall: Boolean = true,
     val externalConfirmOnMismatch: Boolean = true,
     val autoApproveConfirmSessions: Boolean = true,
+    val autoDeleteSourceApk: Boolean = true,
     val installOptions: InstallOptions = InstallOptions(),
     val dexoptMode: DexoptMode = DexoptMode.OFF,
     val maxConcurrentDownloads: Int = InstallerPreferencesRepository.DEFAULT_CONCURRENT_DOWNLOADS,
@@ -143,6 +146,7 @@ class InstallerSettingsViewModel(
             externalSilentInstall = controller.externalSilentInstall(),
             externalConfirmOnMismatch = controller.externalConfirmOnMismatch(),
             autoApproveConfirmSessions = controller.autoApproveConfirmSessions(),
+            autoDeleteSourceApk = controller.autoDeleteSourceApk(),
             installOptions = controller.installOptions(),
             dexoptMode = controller.dexoptMode(),
             maxConcurrentDownloads = controller.maxConcurrentDownloads(),
@@ -326,6 +330,20 @@ class InstallerSettingsViewModel(
             val granted = runCatchingCancellable { tools.checkRootStatus() }.getOrDefault(false)
             _uiState.update { it.copy(rootStatus = granted, checkingRoot = false) }
         }
+    }
+
+    fun checkShizukuStatus() {
+        if (!tools.supported || _uiState.value.checkingShizuku) return
+        _uiState.update { it.copy(checkingShizuku = true) }
+        viewModelScope.launch {
+            val granted = runCatchingCancellable { tools.checkShizukuStatus() }.getOrDefault(false)
+            _uiState.update { it.copy(shizukuStatus = granted, checkingShizuku = false) }
+        }
+    }
+
+    fun setAutoDeleteSourceApk(enabled: Boolean) {
+        _uiState.update { it.copy(autoDeleteSourceApk = enabled) }
+        viewModelScope.launch { controller.setAutoDeleteSourceApk(enabled) }
     }
 
     fun setExternalSilentInstall(enabled: Boolean) {

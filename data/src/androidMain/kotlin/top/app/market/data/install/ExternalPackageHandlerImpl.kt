@@ -1,5 +1,6 @@
 package top.app.market.data.install
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -8,8 +9,17 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.IBinder
+import android.os.IInterface
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rikka.shizuku.ShizukuBinderWrapper
+import top.app.market.data.install.backend.PrivilegedShellRunner
 import top.app.market.data.install.backend.root.RootBinderBridge
 import top.app.market.data.install.platform.ExternalPackageHandler
 import top.app.market.data.install.platform.ExternalPackageInstallLauncher
@@ -18,13 +28,11 @@ import top.app.market.data.install.platform.InspectedExternalApp
 import top.app.market.data.install.platform.InspectedExternalBatch
 import top.app.market.data.install.platform.OpenedExternalSource
 import top.app.market.data.install.storage.ArtifactStagingStore
+import top.app.market.data.install.storage.SourceDeleteTarget
+import top.app.market.data.install.storage.SourcePackageDeleter
 import top.app.market.domain.model.install.InstallOptions
+import top.app.market.domain.model.installer.InstallerMode
 import top.app.market.domain.repository.InstallerPreferencesRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -37,6 +45,8 @@ internal class ExternalPackageHandlerImpl(
     private val staging: ArtifactStagingStore,
     private val launcher: ExternalPackageInstallLauncher,
     private val rootBridge: RootBinderBridge,
+    private val shell: PrivilegedShellRunner,
+    private val deleter: SourcePackageDeleter,
     private val preferences: InstallerPreferencesRepository,
 ) : ExternalPackageHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -46,7 +56,7 @@ internal class ExternalPackageHandlerImpl(
         scope.launch { sweepStaleImports() }
     }
 
-    override fun submitSources(sources: List<OpenedExternalSource>) {
+    override fun submitSources(sources: List<OpenedExternalSource>, deleteSourcesAfterInstall: Boolean) {
         if (sources.isEmpty()) return
         scope.launch {
             val workRoot = newWorkRoot()
@@ -61,12 +71,13 @@ internal class ExternalPackageHandlerImpl(
                     options = null,
                     mismatchedPackages = emptySet(),
                     uninstallMismatched = false,
+                    deleteSourcesAfterInstall = deleteSourcesAfterInstall,
                     silentToast = true,
                 )
             } catch (error: Throwable) {
                 showToast("解析安装包失败：${error.message ?: "未知错误"}")
             } finally {
-                sources.forEach { runCatching { it.descriptor.close() } }
+                sources.forEach { runCatching { it.descriptor?.close() } }
                 runCatching { workRoot.deleteRecursively() }
             }
         }
@@ -98,7 +109,7 @@ internal class ExternalPackageHandlerImpl(
             } catch (error: Throwable) {
                 Result.failure(error)
             } finally {
-                sources.forEach { runCatching { it.descriptor.close() } }
+                sources.forEach { runCatching { it.descriptor?.close() } }
                 if (!committedToMap) {
                     runCatching { workRoot.deleteRecursively() }
                 }
@@ -110,6 +121,7 @@ internal class ExternalPackageHandlerImpl(
         selectedPackageNames: Set<String>,
         options: InstallOptions?,
         uninstallMismatched: Boolean,
+        deleteSourcesAfterInstall: Boolean,
         silentToast: Boolean,
     ): Int = withContext(Dispatchers.IO) {
         val batch = pendingBatches.remove(batchId) ?: return@withContext 0
@@ -124,6 +136,7 @@ internal class ExternalPackageHandlerImpl(
                 options = options,
                 mismatchedPackages = mismatched,
                 uninstallMismatched = uninstallMismatched,
+                deleteSourcesAfterInstall = deleteSourcesAfterInstall,
                 silentToast = silentToast,
             )
         } finally {
@@ -142,11 +155,32 @@ internal class ExternalPackageHandlerImpl(
             val autoApprove = runCatching { preferences.autoApproveConfirmSessions() }.getOrDefault(true)
             if (!autoApprove) return@launch
             runCatching {
-                rootBridge.approveSession(sessionId, granted = true)
+                val mode = preferences.mode()
+                if (mode == InstallerMode.SHIZUKU && shell.isShizukuReady()) {
+                    approveSessionViaShizuku(sessionId)
+                } else {
+                    rootBridge.approveSession(sessionId, granted = true)
+                }
             }.onFailure { error ->
                 showToast("自动授权安装会话失败：${error.message ?: sessionId}")
             }
         }
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun approveSessionViaShizuku(sessionId: Int) {
+        val sm = Class.forName("android.os.ServiceManager")
+        val pmBinder = sm.getDeclaredMethod("getService", String::class.java).invoke(null, "package") as IBinder
+        val pmStub = Class.forName("android.content.pm.IPackageManager\$Stub")
+        val pm = pmStub.getDeclaredMethod("asInterface", IBinder::class.java)
+            .invoke(null, ShizukuBinderWrapper(pmBinder)) as IInterface
+        val piInterface = pm.javaClass.methods.first { it.name == "getPackageInstaller" && it.parameterCount == 0 }
+            .invoke(pm) as IInterface
+        val piStub = Class.forName("android.content.pm.IPackageInstaller\$Stub")
+        val pi = piStub.getDeclaredMethod("asInterface", IBinder::class.java)
+            .invoke(null, ShizukuBinderWrapper(piInterface.asBinder()))
+        pi.javaClass.getMethod("setPermissionsResult", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            .invoke(pi, sessionId, true)
     }
 
     private fun newWorkRoot(): File =
@@ -164,25 +198,72 @@ internal class ExternalPackageHandlerImpl(
         }
     }
 
-    private fun extractAndGroup(
+    private suspend fun extractAndGroup(
         sources: List<OpenedExternalSource>,
         workRoot: File,
         withSignatures: Boolean,
     ): List<ParsedAppBundle> {
         val extractedApks = mutableListOf<ExtractedApkCandidate>()
+        val extractedObbs = mutableListOf<ExtractedObbCandidate>()
+        val deleteTargets = HashMap<Int, SourceDeleteTarget>()
+
         sources.forEachIndexed { idx, opened ->
-            opened.descriptor.use { pfd ->
-                val rawFile = File(workRoot, "input_$idx.bin")
-                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
-                    FileOutputStream(rawFile).buffered(BUFFER_SIZE).use { output ->
-                        input.copyTo(output, BUFFER_SIZE)
+            val rawFile = File(workRoot, "input_$idx.bin")
+            val parsedUri = opened.sourceUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            val captured = deleter.captureTarget(parsedUri, opened.nameHint, opened.sizeHint)
+            val normalizedPriv = SourcePackageDeleter.normalizeStoragePath(opened.privilegedPath)
+            val finalTarget = if (normalizedPriv != null && captured.path == null) {
+                captured.copy(path = normalizedPriv)
+            } else {
+                captured
+            }
+
+            val pfd = opened.descriptor
+            if (pfd != null) {
+                pfd.use { descriptor ->
+                    ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                        FileOutputStream(rawFile).buffered(BUFFER_SIZE).use { output ->
+                            input.copyTo(output, BUFFER_SIZE)
+                        }
                     }
                 }
-                extractedApks += unpackCandidateApks(rawFile, opened.nameHint, File(workRoot, "unz_$idx"))
+            } else if (normalizedPriv != null &&
+                PrivilegedShellRunner.isSafeUserStoragePath(normalizedPriv) &&
+                PrivilegedShellRunner.hasPackageExtension(normalizedPriv)
+            ) {
+                shell.copyReadableTo(normalizedPriv, rawFile.absolutePath)
+            } else {
+                return@forEachIndexed
             }
+
+            val actualSize = rawFile.length()
+            deleteTargets[idx] = if (finalTarget.size <= 0L && actualSize > 0L) {
+                finalTarget.copy(size = actualSize)
+            } else {
+                finalTarget
+            }
+
+            val (apks, obbs) = unpackCandidateArchive(rawFile, opened.nameHint, File(workRoot, "unz_$idx"), idx)
+            extractedApks += apks
+            extractedObbs += obbs
         }
         if (extractedApks.isEmpty()) return emptyList()
-        return groupByApp(extractedApks, withSignatures)
+
+        val grouped = groupByApp(extractedApks, withSignatures)
+        val bundleCountBySource = grouped.groupingBy { it.sourceIndex }.eachCount()
+
+        return grouped.map { bundle ->
+            val matchedObbs = extractedObbs.filter { obb ->
+                obb.packageName.equals(bundle.packageName, ignoreCase = true) ||
+                    (obb.sourceIndex == bundle.sourceIndex && bundleCountBySource[bundle.sourceIndex] == 1)
+            }
+            val safeDeleteTarget = if (bundleCountBySource[bundle.sourceIndex] == 1) {
+                deleteTargets[bundle.sourceIndex]
+            } else {
+                null
+            }
+            bundle.copy(obbs = matchedObbs, sourceTarget = safeDeleteTarget)
+        }
     }
 
     private suspend fun enqueueBundles(
@@ -190,13 +271,14 @@ internal class ExternalPackageHandlerImpl(
         options: InstallOptions?,
         mismatchedPackages: Set<String>,
         uninstallMismatched: Boolean,
+        deleteSourcesAfterInstall: Boolean,
         silentToast: Boolean,
     ): Int {
         val launchedNames = mutableListOf<String>()
         for (bundle in bundles) {
             if (uninstallMismatched && bundle.packageName in mismatchedPackages) {
                 val uninstalled = runCatching {
-                    rootBridge.uninstallPackage(bundle.packageName, keepData = false)
+                    shell.uninstallPackage(bundle.packageName, keepData = false)
                 }
                 if (uninstalled.isFailure) {
                     showToast("卸载旧版失败：${uninstalled.exceptionOrNull()?.message ?: bundle.displayName}")
@@ -226,6 +308,15 @@ internal class ExternalPackageHandlerImpl(
                         size = dst.length(),
                     )
                 }
+                val stagedObbs = bundle.obbs.mapNotNull { obb ->
+                    if (!obb.file.isFile) return@mapNotNull null
+                    val dst = staging.obbFile(taskId, obb.fileName)
+                    if (!obb.file.renameTo(dst)) {
+                        obb.file.copyTo(dst, overwrite = true)
+                    }
+                    dst.absolutePath
+                }
+                val deleteTarget = if (deleteSourcesAfterInstall) bundle.sourceTarget else null
                 launcher.enqueueExternalPackage(
                     taskId = taskId,
                     packageName = bundle.packageName,
@@ -234,10 +325,16 @@ internal class ExternalPackageHandlerImpl(
                     versionCode = bundle.versionCode,
                     artifacts = stagedArtifacts,
                     optionsOverride = options,
+                    sourceDeleteUri = deleteTarget?.uri,
+                    sourceDeletePath = deleteTarget?.path,
+                    sourceDeleteName = deleteTarget?.displayName,
+                    sourceDeleteSize = deleteTarget?.size ?: -1L,
+                    stagedObbFiles = stagedObbs,
                 )
                 launchedNames += bundle.displayName
             } catch (error: Throwable) {
                 staging.clear(taskId)
+                staging.clearObb(taskId)
                 showToast("安装失败：${error.message ?: bundle.displayName}")
             }
         }
@@ -275,7 +372,8 @@ internal class ExternalPackageHandlerImpl(
             add(bundle.baseFile)
             bundle.selectedSplits.forEach { add(it.file) }
         }
-        val totalSize = allFiles.sumOf { it.length().coerceAtLeast(0L) }
+        val obbSize = bundle.obbs.sumOf { it.file.length().coerceAtLeast(0L) }
+        val totalSize = allFiles.sumOf { it.length().coerceAtLeast(0L) } + obbSize
         val abiInspection = AbiInspector.inspect(allFiles)
         val appInfo = bundle.archiveInfo.applicationInfo
         val iconPath = saveArchiveIcon(appInfo, workRoot, index)
@@ -297,6 +395,8 @@ internal class ExternalPackageHandlerImpl(
             installedSignatureSha256 = installedDigests.firstOrNull(),
             signatureMatches = signatureMatches,
             iconPath = iconPath,
+            obbCount = bundle.obbs.size,
+            obbSizeBytes = obbSize,
         )
     }
 
@@ -339,11 +439,12 @@ internal class ExternalPackageHandlerImpl(
         }.getOrNull()
     }
 
-    private fun unpackCandidateApks(
+    private fun unpackCandidateArchive(
         rawFile: File,
         nameHint: String?,
         extractDir: File,
-    ): List<ExtractedApkCandidate> {
+        sourceIndex: Int,
+    ): Pair<List<ExtractedApkCandidate>, List<ExtractedObbCandidate>> {
         val directInfo = parseArchiveInfo(rawFile)
         if (directInfo != null) {
             return listOf(
@@ -351,11 +452,13 @@ internal class ExternalPackageHandlerImpl(
                     file = rawFile,
                     entryName = nameHint?.substringAfterLast('/') ?: "base.apk",
                     info = directInfo,
+                    sourceIndex = sourceIndex,
                 )
-            )
+            ) to emptyList()
         }
 
-        val extracted = mutableListOf<ExtractedApkCandidate>()
+        val extractedApks = mutableListOf<ExtractedApkCandidate>()
+        val extractedObbs = mutableListOf<ExtractedObbCandidate>()
         runCatching {
             ZipFile(rawFile).use { zip ->
                 extractDir.mkdirs()
@@ -364,29 +467,56 @@ internal class ExternalPackageHandlerImpl(
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
                     if (entry.isDirectory) continue
-                    val cleanName = entry.name.replace('\\', '/').substringAfterLast('/')
-                    if (entry.name.startsWith("__MACOSX/") || !cleanName.endsWith(".apk", ignoreCase = true)) {
+                    val normalized = entry.name.replace('\\', '/')
+                    if (normalized.startsWith("__MACOSX/") || normalized.split('/').any { it == ".." }) {
                         continue
                     }
-                    val out = File(extractDir, "${index}_$cleanName")
-                    index += 1
-                    zip.getInputStream(entry).use { input ->
-                        FileOutputStream(out).buffered(BUFFER_SIZE).use { output ->
-                            input.copyTo(output, BUFFER_SIZE)
+                    val cleanName = normalized.substringAfterLast('/')
+                    if (cleanName.endsWith(".apk", ignoreCase = true)) {
+                        val out = File(extractDir, "${index}_$cleanName")
+                        index += 1
+                        zip.getInputStream(entry).use { input ->
+                            FileOutputStream(out).buffered(BUFFER_SIZE).use { output ->
+                                input.copyTo(output, BUFFER_SIZE)
+                            }
+                        }
+                        extractedApks += ExtractedApkCandidate(
+                            file = out,
+                            entryName = cleanName,
+                            info = parseArchiveInfo(out),
+                            sourceIndex = sourceIndex,
+                        )
+                    } else {
+                        val obbMatch = OBB_ENTRY_REGEX.find(normalized)
+                        if (obbMatch != null) {
+                            val obbPkg = obbMatch.groupValues[1]
+                            val obbName = obbMatch.groupValues[2]
+                            if (PrivilegedShellRunner.isSafeFileName(obbPkg) &&
+                                PrivilegedShellRunner.isSafeFileName(obbName)
+                            ) {
+                                val outDir = File(extractDir, "obb/$obbPkg").apply { mkdirs() }
+                                val out = File(outDir, obbName)
+                                zip.getInputStream(entry).use { input ->
+                                    FileOutputStream(out).buffered(BUFFER_SIZE).use { output ->
+                                        input.copyTo(output, BUFFER_SIZE)
+                                    }
+                                }
+                                extractedObbs += ExtractedObbCandidate(
+                                    file = out,
+                                    packageName = obbPkg,
+                                    fileName = obbName,
+                                    sourceIndex = sourceIndex,
+                                )
+                            }
                         }
                     }
-                    extracted += ExtractedApkCandidate(
-                        file = out,
-                        entryName = cleanName,
-                        info = parseArchiveInfo(out),
-                    )
                 }
             }
         }
-        if (extracted.isNotEmpty()) {
+        if (extractedApks.isNotEmpty()) {
             rawFile.delete()
         }
-        return extracted
+        return extractedApks to extractedObbs
     }
 
     private fun groupByApp(
@@ -456,6 +586,7 @@ internal class ExternalPackageHandlerImpl(
             baseFile = base.file,
             selectedSplits = filterCompatibleAbiSplits(splits),
             archiveInfo = info,
+            sourceIndex = base.sourceIndex,
         )
     }
 
@@ -506,6 +637,14 @@ internal class ExternalPackageHandlerImpl(
         val file: File,
         val entryName: String,
         val info: PackageInfo?,
+        val sourceIndex: Int,
+    )
+
+    private data class ExtractedObbCandidate(
+        val file: File,
+        val packageName: String,
+        val fileName: String,
+        val sourceIndex: Int,
     )
 
     private data class ParsedAppBundle(
@@ -516,6 +655,9 @@ internal class ExternalPackageHandlerImpl(
         val baseFile: File,
         val selectedSplits: List<ExtractedApkCandidate>,
         val archiveInfo: PackageInfo,
+        val sourceIndex: Int,
+        val obbs: List<ExtractedObbCandidate> = emptyList(),
+        val sourceTarget: SourceDeleteTarget? = null,
     )
 
     private data class StagedExternalBatch(
@@ -529,5 +671,6 @@ internal class ExternalPackageHandlerImpl(
         const val IMPORT_DIR_PREFIX = "ext_import_"
         const val STALE_IMPORT_AGE_MS = 15 * 60 * 1000L
         val ABI_TAG_REGEX = Regex("(?:^|[._-])(arm64_v8a|armeabi_v7a|x86_64|x86|armeabi)(?:$|[._-])")
+        val OBB_ENTRY_REGEX = Regex("(?i)(?:^|/)Android/obb/([^/]+)/([^/]+\\.obb)$")
     }
 }

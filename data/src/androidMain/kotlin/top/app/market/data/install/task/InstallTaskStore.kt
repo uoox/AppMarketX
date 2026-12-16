@@ -27,6 +27,11 @@ internal data class InstallTaskRecord(
     val externalInstallerPackage: String? = null,
     val errorMessage: String = "",
     val modifiedAt: Long = System.currentTimeMillis(),
+    val sourceDeleteUri: String? = null,
+    val sourceDeletePath: String? = null,
+    val sourceDeleteName: String? = null,
+    val sourceDeleteSize: Long = -1L,
+    val stagedObbFiles: List<String> = emptyList(),
 )
 
 /** 安装任务记录。读走内存，写合并落盘——持久化只为跨进程存活。 */
@@ -105,11 +110,24 @@ internal class InstallTaskStore(
         sessionId?.let { put("sessionId", it) }
         externalInstallerPackage?.let { put("externalInstallerPackage", it) }
         put("modifiedAt", modifiedAt)
+        sourceDeleteUri?.let { put("sourceDeleteUri", it) }
+        sourceDeletePath?.let { put("sourceDeletePath", it) }
+        sourceDeleteName?.let { put("sourceDeleteName", it) }
+        if (sourceDeleteSize > 0L) put("sourceDeleteSize", sourceDeleteSize)
+        if (stagedObbFiles.isNotEmpty()) put("stagedObbFiles", JSONArray(stagedObbFiles))
     }
 
     private fun JSONObject.toRecord(): InstallTaskRecord? {
         val id = optString("id").takeIf { it.isNotBlank() } ?: return null
         val request = optJSONObject("request")?.toRequest() ?: return null
+        val obbArray = optJSONArray("stagedObbFiles")
+        val obbs = buildList {
+            if (obbArray != null) {
+                for (i in 0 until obbArray.length()) {
+                    obbArray.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+        }
         return InstallTaskRecord(
             id = id,
             appId = optLong("appId"),
@@ -121,6 +139,11 @@ internal class InstallTaskStore(
             sessionId = if (has("sessionId")) optInt("sessionId") else null,
             externalInstallerPackage = optString("externalInstallerPackage").takeIf { it.isNotBlank() },
             modifiedAt = optLong("modifiedAt"),
+            sourceDeleteUri = optString("sourceDeleteUri").takeIf { it.isNotBlank() },
+            sourceDeletePath = optString("sourceDeletePath").takeIf { it.isNotBlank() },
+            sourceDeleteName = optString("sourceDeleteName").takeIf { it.isNotBlank() },
+            sourceDeleteSize = optLong("sourceDeleteSize", -1L),
+            stagedObbFiles = obbs,
         )
     }
 

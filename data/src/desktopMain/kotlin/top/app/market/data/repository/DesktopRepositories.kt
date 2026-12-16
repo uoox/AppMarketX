@@ -10,6 +10,7 @@ import top.app.market.domain.repository.InstalledApkHashRepository
 import top.app.market.domain.repository.InstalledPackagesRepository
 import top.app.market.domain.repository.InstallerDiscoveryRepository
 import top.app.market.domain.repository.InstallerPreferencesRepository
+import top.app.market.domain.repository.LocalPackageRepository
 import top.app.market.domain.repository.PackageRepository
 import top.app.market.domain.repository.PackageToolsRepository
 import top.app.market.domain.repository.SavedPackageRepository
@@ -64,6 +65,8 @@ class DesktopInstallerPreferencesRepositoryImpl : InstallerPreferencesRepository
 }
 
 class DesktopPackageToolsRepositoryImpl : PackageToolsRepository
+
+class DesktopLocalPackageRepositoryImpl : LocalPackageRepository
 
 class DesktopInstallerDiscoveryRepositoryImpl : InstallerDiscoveryRepository {
     override suspend fun listCandidates(): List<InstallerCandidate> = emptyList()

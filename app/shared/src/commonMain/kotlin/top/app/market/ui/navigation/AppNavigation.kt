@@ -19,6 +19,7 @@ import top.app.market.ui.screen.DeviceProfileScreen
 import top.app.market.ui.screen.DownloadingAppsScreen
 import top.app.market.ui.screen.HistoricalVersionsScreen
 import top.app.market.ui.screen.IgnoredAppsScreen
+import top.app.market.ui.screen.InstallLogsScreen
 import top.app.market.ui.screen.InstalledAppsScreen
 import top.app.market.ui.screen.InstallerSettingsScreen
 import top.app.market.ui.screen.ManualUpdateScreen
@@ -32,6 +33,7 @@ import top.app.market.viewmodel.DeviceProfileViewModel
 import top.app.market.viewmodel.DownloadingAppsViewModel
 import top.app.market.viewmodel.HistoricalVersionsViewModel
 import top.app.market.viewmodel.IgnoredAppsViewModel
+import top.app.market.viewmodel.InstallLogsViewModel
 import top.app.market.viewmodel.InstalledAppsViewModel
 import top.app.market.viewmodel.InstallerSettingsViewModel
 import top.app.market.viewmodel.ManualUpdateViewModel
@@ -260,7 +262,18 @@ fun AppNavigation(
                 )
             }
             entry<Route.InstallerSettings>(swipeDismiss = swipeBackDirection) {
-                InstallerSettingsScreen(installerSettingsViewModel, onBack = { navigator.pop() })
+                InstallerSettingsScreen(
+                    viewModel = installerSettingsViewModel,
+                    onBack = { navigator.pop() },
+                    onOpenInstallLogs = { navigator.push(Route.InstallLogs) },
+                )
+            }
+            entry<Route.InstallLogs>(swipeDismiss = swipeBackDirection) {
+                val vm = koinViewModel<InstallLogsViewModel>()
+                InstallLogsScreen(
+                    viewModel = vm,
+                    onBack = { navigator.pop() },
+                )
             }
             entry<Route.InstalledApps>(swipeDismiss = swipeBackDirection) {
                 val vm = koinViewModel<InstalledAppsViewModel>()

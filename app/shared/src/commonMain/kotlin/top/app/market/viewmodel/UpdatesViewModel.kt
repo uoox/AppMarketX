@@ -21,6 +21,7 @@ import top.app.market.resources.update_system_app_standard_hint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +78,7 @@ class UpdatesViewModel(
     val todaySource: StateFlow<AppSource> = prefs.todaySource
     val categorySource: StateFlow<AppSource> = prefs.categorySource
     val updateSource: StateFlow<AppSource> = prefs.updateSource
+    val pinnedUpdateSources: StateFlow<Map<String, AppSource>> = prefs.pinnedUpdateSources
     val fdroidMirror: StateFlow<top.app.market.domain.model.preference.FDroidMirror> = prefs.fdroidMirror
 
     // App-detail display toggles; consumed by the detail screen, surfaced here for the settings UI.
@@ -146,6 +148,14 @@ class UpdatesViewModel(
                 if (initialCheckStarted) runCheck()
             }
         }
+        viewModelScope.launch {
+            var activePinned = prefs.pinnedUpdateSources.value
+            prefs.pinnedUpdateSources.collect { nextPinned ->
+                if (nextPinned == activePinned) return@collect
+                activePinned = nextPinned
+                if (initialCheckStarted) runCheck()
+            }
+        }
     }
 
     fun setShowSystemUpdates(value: Boolean) = persist { prefs.setShowSystemUpdates(value) }
@@ -163,6 +173,9 @@ class UpdatesViewModel(
     fun setTodaySource(value: AppSource) = persist { prefs.setTodaySource(value) }
     fun setCategorySource(value: AppSource) = persist { prefs.setCategorySource(value) }
     fun setUpdateSource(value: AppSource) = persist { prefs.setUpdateSource(value) }
+    fun setPinnedUpdateSource(packageName: String, source: AppSource?) = persist {
+        prefs.setPinnedUpdateSource(packageName, source)
+    }
     fun setFDroidMirror(value: top.app.market.domain.model.preference.FDroidMirror) = persist { prefs.setFDroidMirror(value) }
 
     fun startInitialCheck() {
@@ -179,17 +192,54 @@ class UpdatesViewModel(
         checkJob = viewModelScope.launch {
             try {
                 val selectedSource = prefs.updateSource.value
-                var latestLiveUpdates: List<MarketAppInfo>? = null
-                sources.checkUpdatesFlow(selectedSource).collect { updates ->
-                    latestLiveUpdates = updates
-                    _raw.update { current ->
-                        current.copy(
-                            all = preserveKnownDeltaSizes(current.all, updates),
-                            appListPermissionRequired = false,
-                        )
-                    }
+                val pinned = prefs.pinnedUpdateSources.value
+                val extraSources = pinned.values.filterTo(LinkedHashSet()) {
+                    it != selectedSource && it.capabilities.supportsUpdates
                 }
-                val finalUpdates = latestLiveUpdates ?: _raw.value.all
+                val finalUpdates = if (extraSources.isEmpty()) {
+                    var latestLiveUpdates: List<MarketAppInfo>? = null
+                    sources.checkUpdatesFlow(selectedSource).collect { updates ->
+                        latestLiveUpdates = updates
+                        _raw.update { current ->
+                            current.copy(
+                                all = preserveKnownDeltaSizes(current.all, updates),
+                                appListPermissionRequired = false,
+                            )
+                        }
+                    }
+                    latestLiveUpdates ?: _raw.value.all
+                } else {
+                    val lock = Mutex()
+                    val bySource = LinkedHashMap<AppSource, List<MarketAppInfo>>()
+                    suspend fun publishMerged() {
+                        val merged = lock.withLock {
+                            combinePinnedUpdates(selectedSource, bySource, pinned)
+                        }
+                        _raw.update { current ->
+                            current.copy(
+                                all = preserveKnownDeltaSizes(current.all, merged),
+                                appListPermissionRequired = false,
+                            )
+                        }
+                    }
+                    coroutineScope {
+                        extraSources.forEach { extra ->
+                            launch {
+                                runCatchingCancellable {
+                                    sources.checkUpdatesFlow(extra).collect { list ->
+                                        lock.withLock { bySource[extra] = list }
+                                        publishMerged()
+                                    }
+                                }
+                            }
+                        }
+                        sources.checkUpdatesFlow(selectedSource).collect { list ->
+                            lock.withLock { bySource[selectedSource] = list }
+                            publishMerged()
+                        }
+                    }
+                    lock.withLock { combinePinnedUpdates(selectedSource, bySource, pinned) }
+                }
                 _raw.update {
                     it.copy(
                         loading = false,
@@ -198,8 +248,7 @@ class UpdatesViewModel(
                         all = finalUpdates,
                     )
                 }
-                // The persisted cache predates source-aware rows and is Xiaomi-only.
-                if (selectedSource == AppSource.XIAOMI) prefs.saveCachedUpdates(finalUpdates)
+                if (selectedSource == AppSource.XIAOMI && pinned.isEmpty()) prefs.saveCachedUpdates(finalUpdates)
             } catch (_: InstalledPackagesUnavailableException) {
                 _raw.update { it.copy(loading = false, checkFailed = false, appListPermissionRequired = true) }
             } catch (e: CancellationException) {
@@ -287,6 +336,26 @@ class UpdatesViewModel(
             updates = visible,
         )
     }
+}
+
+internal fun combinePinnedUpdates(
+    defaultSource: AppSource,
+    bySource: Map<AppSource, List<MarketAppInfo>>,
+    pinned: Map<String, AppSource>,
+): List<MarketAppInfo> {
+    val result = LinkedHashMap<String, MarketAppInfo>()
+    bySource[defaultSource].orEmpty().forEach { app ->
+        val target = pinned[app.packageName]
+        if (target == null || target == defaultSource) {
+            result[app.packageName] = app
+        }
+    }
+    pinned.forEach { (pkg, target) ->
+        if (target != defaultSource) {
+            bySource[target]?.firstOrNull { it.packageName == pkg }?.let { result[pkg] = it }
+        }
+    }
+    return result.values.toList()
 }
 
 internal fun mergeUpdateSources(

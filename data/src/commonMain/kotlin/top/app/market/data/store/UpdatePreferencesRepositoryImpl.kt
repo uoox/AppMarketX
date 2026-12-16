@@ -77,6 +77,8 @@ internal class UpdatePreferencesRepositoryImpl(
     override val permanentIgnores: StateFlow<List<IgnoredUpdate>> = _permanentIgnores.asStateFlow()
     private val _onceIgnores = MutableStateFlow<List<IgnoredUpdate>>(emptyList())
     override val onceIgnores: StateFlow<List<IgnoredUpdate>> = _onceIgnores.asStateFlow()
+    private val _pinnedUpdateSources = MutableStateFlow<Map<String, AppSource>>(emptyMap())
+    override val pinnedUpdateSources: StateFlow<Map<String, AppSource>> = _pinnedUpdateSources.asStateFlow()
 
     init {
         // observe 的首个发射即当前值，无需再串行读一遍
@@ -120,6 +122,9 @@ internal class UpdatePreferencesRepositoryImpl(
                 _permanentIgnores.value = parseIgnored(it)
             },
             observe("onceIgnores", preferences.observe(UpdatePreferenceKeys.OnceIgnores)) { _onceIgnores.value = parseIgnored(it) },
+            observe("pinnedUpdateSources", preferences.observe(UpdatePreferenceKeys.PinnedUpdateSources)) {
+                _pinnedUpdateSources.value = parsePinnedSources(it)
+            },
         )
         scope.launch {
             arrivals.forEach { it.await() }
@@ -199,6 +204,33 @@ internal class UpdatePreferencesRepositoryImpl(
 
     override suspend fun setFDroidMirror(value: top.app.market.domain.model.preference.FDroidMirror) =
         preferences.put(UpdatePreferenceKeys.FDroidMirror, value.token)
+
+    override suspend fun setPinnedUpdateSource(packageName: String, source: AppSource?) = ignoreMutex.withLock {
+        val current = parsePinnedSources(preferences.read(UpdatePreferenceKeys.PinnedUpdateSources)).toMutableMap()
+        if (source == null || !source.capabilities.supportsUpdates) {
+            current.remove(packageName)
+        } else {
+            current[packageName] = source
+        }
+        val encoded = buildJsonObject {
+            current.entries.sortedBy { it.key }.forEach { (pkg, src) -> put(pkg, src.token) }
+        }.toString()
+        preferences.put(UpdatePreferenceKeys.PinnedUpdateSources, encoded)
+        _pinnedUpdateSources.value = current.toMap()
+    }
+
+    private fun parsePinnedSources(value: String?): Map<String, AppSource> {
+        val raw = value?.takeIf { it.isNotBlank() } ?: return emptyMap()
+        val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return emptyMap()
+        return buildMap {
+            obj.forEach { (pkg, _) ->
+                val src = AppSource.fromToken(obj.str(pkg))
+                if (pkg.isNotBlank() && src != null && src.capabilities.supportsUpdates) {
+                    put(pkg, src)
+                }
+            }
+        }
+    }
 
     override fun isIgnored(app: MarketAppInfo): Boolean {
         if (_permanentIgnores.value.any { it.packageName == app.packageName }) return true

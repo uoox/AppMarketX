@@ -49,6 +49,7 @@ import top.app.market.data.repository.TapTapRepositoryImpl
 import top.app.market.data.repository.TodayRepositoryImpl
 import top.app.market.data.repository.VivoRepositoryImpl
 import top.app.market.data.repository.WandoujiaRepositoryImpl
+import top.app.market.data.store.InstallLogRepositoryImpl
 import top.app.market.data.store.SearchHistoryRepositoryImpl
 import top.app.market.data.store.ThemePreferencesRepositoryImpl
 import top.app.market.data.store.UpdateHistoryRepositoryImpl
@@ -60,6 +61,7 @@ import top.app.market.domain.repository.FDroidRepository
 import top.app.market.domain.repository.GooglePlayRepository
 import top.app.market.domain.repository.HonorRepository
 import top.app.market.domain.repository.HuaweiRepository
+import top.app.market.domain.repository.InstallLogRepository
 import top.app.market.domain.repository.MarketLinkResolver
 import top.app.market.domain.repository.MarketRepository
 import top.app.market.domain.repository.MarketSourceRepository
@@ -98,6 +100,7 @@ private val commonDataModule = module {
     singleOf(::ThemePreferencesRepositoryImpl) { bind<ThemePreferencesRepository>() }
     singleOf(::SearchHistoryRepositoryImpl) { bind<SearchHistoryRepository>() }
     singleOf(::UpdateHistoryRepositoryImpl) { bind<UpdateHistoryRepository>() }
+    singleOf(::InstallLogRepositoryImpl) { bind<InstallLogRepository>() }
 
     singleOf(::AnonymousAccountRepositoryImpl) { bind<AccountRepository>() }
     singleOf(::UpdateInfoCache)

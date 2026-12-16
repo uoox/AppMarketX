@@ -103,6 +103,24 @@ internal class RootBinderBridge(
         }
     }
 
+    suspend fun inspectPackages(paths: List<String>): String = withContext(Dispatchers.IO) {
+        if (paths.isEmpty()) return@withContext "[]"
+        open().use { handle ->
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(ROOT_BRIDGE_DESCRIPTOR)
+                data.writeStringList(paths)
+                handle.manager.transact(TRANSACTION_INSPECT_PACKAGES, data, reply, 0)
+                reply.readException()
+                reply.readString().orEmpty().ifBlank { "[]" }
+            } finally {
+                data.recycle()
+                reply.recycle()
+            }
+        }
+    }
+
     suspend fun disableVerificationForUid(uid: Int) {
         open().use { handle ->
             val pi = resolvePackageInstaller(handle)
@@ -359,6 +377,7 @@ internal const val ROOT_BRIDGE_DESCRIPTOR = "top.app.market.install.IRootBinderB
 internal const val TRANSACTION_PROXY = IBinder.FIRST_CALL_TRANSACTION
 internal const val TRANSACTION_EXIT = IBinder.FIRST_CALL_TRANSACTION + 1
 internal const val TRANSACTION_SHELL = IBinder.FIRST_CALL_TRANSACTION + 2
+internal const val TRANSACTION_INSPECT_PACKAGES = IBinder.FIRST_CALL_TRANSACTION + 3
 internal const val ACTION_ROOT_BRIDGE_READY = "top.app.market.action.ROOT_BRIDGE_READY"
 internal const val EXTRA_TOKEN = "root_bridge_token"
 internal const val EXTRA_BINDER = "root_bridge_binder"

@@ -4,6 +4,7 @@ import top.app.market.domain.model.market.AppSource
 import top.app.market.domain.model.market.MarketAppInfo
 import top.app.market.domain.model.preference.HomePage
 import top.app.market.domain.model.update.IgnoredUpdate
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Update-screen preferences, ignore lists, and the cached last result. */
@@ -29,6 +30,7 @@ interface UpdatePreferencesRepository {
     val fdroidMirror: StateFlow<top.app.market.domain.model.preference.FDroidMirror>
     val permanentIgnores: StateFlow<List<IgnoredUpdate>>
     val onceIgnores: StateFlow<List<IgnoredUpdate>>
+    val pinnedUpdateSources: StateFlow<Map<String, AppSource>> get() = EmptyPinnedUpdateSources
     suspend fun setShowSystemUpdates(value: Boolean)
     suspend fun setRemoveSearchAds(value: Boolean)
     suspend fun setFilterQuickGames(value: Boolean)
@@ -49,6 +51,7 @@ interface UpdatePreferencesRepository {
     suspend fun setCategorySource(value: AppSource)
     suspend fun setUpdateSource(value: AppSource)
     suspend fun setFDroidMirror(value: top.app.market.domain.model.preference.FDroidMirror)
+    suspend fun setPinnedUpdateSource(packageName: String, source: AppSource?) {}
     fun isIgnored(app: MarketAppInfo): Boolean
     suspend fun ignoreOnce(app: MarketAppInfo)
     suspend fun ignorePermanently(app: MarketAppInfo)
@@ -60,3 +63,5 @@ interface UpdatePreferencesRepository {
     suspend fun loadCachedUpdates(): List<MarketAppInfo>
     suspend fun saveCachedUpdates(updates: List<MarketAppInfo>)
 }
+
+private val EmptyPinnedUpdateSources: StateFlow<Map<String, AppSource>> = MutableStateFlow(emptyMap())

@@ -64,6 +64,17 @@ class AndroidUiPlatform(
 
     override fun pickLocalPackages(): Boolean = permissions.launchLocalPackagePicker()
 
+    override fun openLocalPackagesForInstall(pathsOrUris: List<String>): Boolean {
+        if (pathsOrUris.isEmpty()) return false
+        val intent = Intent().apply {
+            component = ComponentName(context.packageName, "top.app.market.install.ExternalInstallActivity")
+            putStringArrayListExtra("extra_local_targets", ArrayList(pathsOrUris))
+            putExtra("extra_force_preview", true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
     override fun openPackageAppInfo(packageName: String): Boolean {
         if (packageName.isBlank()) return false
         val intent = Intent(
