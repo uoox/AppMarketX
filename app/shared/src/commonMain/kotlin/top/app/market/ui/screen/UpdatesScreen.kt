@@ -83,12 +83,15 @@ import top.app.market.ui.component.AppIcon
 import top.app.market.ui.component.AppTextButton
 import top.app.market.ui.component.CardSegmentContainer
 import top.app.market.ui.component.CouiVerticalScrollBar
+import top.app.market.ui.component.DownloadProgressInlineLabel
 import top.app.market.ui.component.LoadingBox
 import top.app.market.ui.component.MainTabScaffold
 import top.app.market.ui.component.MarketEmptyState
 import top.app.market.ui.component.PageHorizontalPadding
 import top.app.market.ui.component.PageVerticalPadding
 import top.app.market.ui.component.blur.panelBlur
+import top.app.market.ui.component.downloadProgressBackground
+import top.app.market.ui.component.downloadProgressEndSurfaceColor
 import top.app.market.ui.model.AppActionKind
 import top.app.market.ui.navigation.AppDetailPreloadManager
 import top.app.market.ui.util.appDisplayName
@@ -448,6 +451,7 @@ private fun UpdateItemRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .downloadProgressBackground(downloadState)
             .clickable(onClick = onOpenDetail)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -455,9 +459,10 @@ private fun UpdateItemRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -466,7 +471,7 @@ private fun UpdateItemRow(
                     contentDescription = appDisplayName(app.displayName, app.source),
                     size = 48.dp,
                 )
-                Column(Modifier.width(195.dp)) {
+                Column(Modifier.weight(1f)) {
                     Text(
                         text = appDisplayName(app.displayName, app.source),
                         color = COUITheme.colorScheme.labelPrimary,
@@ -508,6 +513,7 @@ private fun UpdateItemRow(
                             style = COUITheme.textStyles.bodyM.copy(lineHeight = 18.sp),
                             color = COUITheme.colorScheme.labelSecondaryVariant,
                         )
+                        DownloadProgressInlineLabel(downloadState)
                         if (pinnedSource != null) {
                             ScreenStatusBadge(
                                 text = stringResource(Res.string.pin_update_source_tag, appSourceLabel(pinnedSource)),
@@ -542,9 +548,10 @@ private fun UpdateItemRow(
                 )
             }
             if (showMore) {
-                val cardSurfaceColor = COUITheme.colorScheme.cardBackground.compositeOver(
+                val baseSurface = COUITheme.colorScheme.cardBackground.compositeOver(
                     COUITheme.colorScheme.backgroundWithCard,
                 )
+                val cardSurfaceColor = downloadProgressEndSurfaceColor(downloadState, baseSurface)
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

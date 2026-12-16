@@ -151,6 +151,8 @@ import top.app.market.resources.video_play
 import top.app.market.resources.view_more
 import top.app.market.resources.view_offer
 import top.app.market.ui.component.AppActionButton
+import top.app.market.ui.component.DownloadProgressInlineLabel
+import top.app.market.ui.component.downloadProgressBackground
 import top.app.market.ui.component.AppAsyncImage
 import top.app.market.ui.component.AppButton
 import top.app.market.ui.component.AppIcon
@@ -720,6 +722,7 @@ private fun AppDetailContent(
                                         .ifBlank { app.publisherName }
                                 },
                                 colors = CardDefaults.defaultColors(),
+                                downloadState = { downloadStates.value[it.packageName] },
                             ) { app ->
                                 val reservation = app.isReservation()
                                 val rowDownloadState = remember(app.packageName) {
@@ -1444,9 +1447,12 @@ private fun AppDetailHeading(
     onClearDownload: () -> Unit,
     onSaveImage: (String, String) -> Unit,
 ) {
+    val activeDownloadState = downloadStateProvider.value
     Row(
         modifier = Modifier
-            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .downloadProgressBackground(activeDownloadState)
+            .padding(top = 12.dp, bottom = 8.dp)
             .padding(horizontal = PageHorizontalPadding)
             .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1478,13 +1484,21 @@ private fun AppDetailHeading(
                     style = COUITheme.textStyles.displayXS.copy(lineHeight = 30.sp),
                     maxLines = 1,
                 )
-                Text(
-                    text = detail.app.publisherName.ifBlank { detail.app.packageName },
-                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-                    color = COUITheme.colorScheme.labelTertiary,
-                    style = COUITheme.textStyles.bodyM.copy(lineHeight = 18.sp),
-                    maxLines = 1,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = detail.app.publisherName.ifBlank { detail.app.packageName },
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .basicMarquee(iterations = Int.MAX_VALUE),
+                        color = COUITheme.colorScheme.labelTertiary,
+                        style = COUITheme.textStyles.bodyM.copy(lineHeight = 18.sp),
+                        maxLines = 1,
+                    )
+                    DownloadProgressInlineLabel(activeDownloadState)
+                }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

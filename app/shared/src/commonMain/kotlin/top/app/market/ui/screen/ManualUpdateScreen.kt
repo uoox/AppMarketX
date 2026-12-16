@@ -42,9 +42,11 @@ import top.app.market.resources.update
 import top.app.market.ui.component.AppActionButton
 import top.app.market.ui.component.AppIcon
 import top.app.market.ui.component.CouiVerticalScrollBar
+import top.app.market.ui.component.DownloadProgressInlineLabel
 import top.app.market.ui.component.MarketScaffold
 import top.app.market.ui.component.PageHorizontalPadding
 import top.app.market.ui.component.PageVerticalPadding
+import top.app.market.ui.component.downloadProgressBackground
 import top.app.market.ui.model.AppActionKind
 import top.app.market.ui.util.appDisplayName
 import top.app.market.ui.util.formatSize
@@ -202,12 +204,15 @@ private fun ManualUpdateResultCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onOpenDetail,
         showIndication = true,
-        insideMargin = PaddingValues(16.dp),
+        insideMargin = PaddingValues(0.dp),
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .downloadProgressBackground(downloadState)
+                .padding(16.dp),
         ) {
             AppIcon(
                 url = app.icon,
@@ -247,12 +252,18 @@ private fun ManualUpdateResultCard(
                     style = COUITheme.textStyles.bodyM,
                     color = COUITheme.colorScheme.labelSecondaryVariant,
                 )
-                Text(
-                    text = formatSize(app.apkSize),
-                    style = COUITheme.textStyles.bodyM,
-                    maxLines = 1,
-                    color = COUITheme.colorScheme.labelSecondaryVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = formatSize(app.apkSize),
+                        style = COUITheme.textStyles.bodyM,
+                        maxLines = 1,
+                        color = COUITheme.colorScheme.labelSecondaryVariant,
+                    )
+                    DownloadProgressInlineLabel(downloadState)
+                }
             }
             AppActionButton(
                 packageName = app.packageName,

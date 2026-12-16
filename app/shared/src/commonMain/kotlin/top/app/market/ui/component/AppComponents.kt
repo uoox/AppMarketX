@@ -202,6 +202,7 @@ fun RelatedAppsCard(
         color = COUITheme.colorScheme.backgroundWithCard,
         contentColor = COUITheme.colorScheme.labelPrimary,
     ),
+    downloadState: (MarketAppInfo) -> DownloadState? = { null },
     action: @Composable (MarketAppInfo) -> Unit,
 ) {
     Card(
@@ -216,6 +217,7 @@ fun RelatedAppsCard(
                     app = app,
                     title = title(app),
                     summary = summary(app),
+                    downloadState = downloadState(app),
                     onOpenApp = { onOpenApp(app) },
                     action = { action(app) },
                 )
@@ -236,12 +238,14 @@ fun RelatedAppRow(
     app: MarketAppInfo,
     title: String = app.displayName,
     summary: String,
+    downloadState: DownloadState? = null,
     onOpenApp: () -> Unit,
     action: @Composable () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .downloadProgressBackground(downloadState)
             .clickable(onClick = onOpenApp)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -415,13 +419,20 @@ fun AppRow(
                         }
                     }
                     if (showUpdateLog) {
-                        Text(
-                            versionSizeText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = COUITheme.textStyles.bodyM,
-                            color = COUITheme.colorScheme.labelSecondaryVariant,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                versionSizeText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = COUITheme.textStyles.bodyM,
+                                color = COUITheme.colorScheme.labelSecondaryVariant,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            DownloadProgressInlineLabel(downloadState)
+                        }
                         UpdateChangeLogText(
                             text = app.changeLog.ifBlank { noChangeLogText },
                             expanded = changeLogExpanded,
@@ -437,13 +448,20 @@ fun AppRow(
                             style = COUITheme.textStyles.bodyM,
                             color = COUITheme.colorScheme.labelSecondaryVariant,
                         )
-                        Text(
-                            versionSizeText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = COUITheme.textStyles.bodyM,
-                            color = COUITheme.colorScheme.labelSecondaryVariant,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                versionSizeText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = COUITheme.textStyles.bodyM,
+                                color = COUITheme.colorScheme.labelSecondaryVariant,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            DownloadProgressInlineLabel(downloadState)
+                        }
                     }
                 }
                 AppActionButton(
@@ -467,6 +485,7 @@ fun AppRow(
         Box(
             modifier = modifier
                 .fillMaxWidth()
+                .downloadProgressBackground(downloadState)
                 .combinedClickable(
                     onClick = onOpenDetail,
                     onLongClick = onRowLongPress,
@@ -482,9 +501,16 @@ fun AppRow(
             onLongPress = onRowLongPress,
             showIndication = true,
             holdDownState = showMenu.value,
-            insideMargin = PaddingValues(all = 13.dp),
+            insideMargin = PaddingValues(0.dp),
         ) {
-            content()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .downloadProgressBackground(downloadState)
+                    .padding(13.dp),
+            ) {
+                content()
+            }
         }
     }
 }

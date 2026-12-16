@@ -33,6 +33,7 @@ import top.app.market.resources.Res
 import top.app.market.resources.date_full
 import top.app.market.resources.download
 import top.app.market.resources.download_finished
+import top.app.market.resources.install
 import top.app.market.resources.download_paused
 import top.app.market.resources.downloading_short
 import top.app.market.resources.historical_versions_title
@@ -43,6 +44,8 @@ import top.app.market.resources.waiting_install_confirmation
 import top.app.market.ui.component.AppCompactButton
 import top.app.market.ui.component.CardSegmentContainer
 import top.app.market.ui.component.CouiVerticalScrollBar
+import top.app.market.ui.component.DownloadProgressInlineLabel
+import top.app.market.ui.component.downloadProgressBackground
 import top.app.market.ui.component.LoadingBox
 import top.app.market.ui.component.MarketEmptyState
 import top.app.market.ui.component.MarketScaffold
@@ -184,7 +187,10 @@ private fun HistoricalVersionRow(
     }
     val summary = listOf(formatSize(version.size), dateText).filter(String::isNotBlank).joinToString(" · ")
     Row(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .downloadProgressBackground(downloadState)
+            .padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -197,24 +203,29 @@ private fun HistoricalVersionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = summary,
-                color = COUITheme.colorScheme.labelSecondaryVariant,
-                style = COUITheme.textStyles.bodyM,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = summary,
+                    color = COUITheme.colorScheme.labelSecondaryVariant,
+                    style = COUITheme.textStyles.bodyM,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                DownloadProgressInlineLabel(downloadState)
+            }
         }
         AppCompactButton(
             text = when {
                 downloadState?.isComplete == true -> stringResource(Res.string.download_finished)
-                downloadState?.phase == DownloadPhase.AWAITING_USER_ACTION -> {
-                    stringResource(Res.string.waiting_install_confirmation)
+                downloadState?.phase == DownloadPhase.INSTALLING ||
+                    downloadState?.phase == DownloadPhase.AWAITING_USER_ACTION -> {
+                    stringResource(Res.string.install)
                 }
 
-                downloadState?.phase == DownloadPhase.INSTALLING -> stringResource(Res.string.installing_short)
-                downloadState?.phase in ActiveHistoricalTransferPhases -> stringResource(Res.string.downloading_short)
-                downloadState?.phase == DownloadPhase.PAUSED -> stringResource(Res.string.download_paused)
                 else -> stringResource(Res.string.download)
             },
             onClick = {

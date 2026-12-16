@@ -48,6 +48,7 @@ import top.app.market.ui.component.CouiVerticalScrollBar
 import top.app.market.ui.component.MarketEmptyState
 import top.app.market.ui.component.MarketScaffold
 import top.app.market.ui.component.PageVerticalPadding
+import top.app.market.ui.component.downloadProgressBackground
 import top.app.market.ui.model.AppActionKind
 import top.app.market.ui.util.appDisplayName
 import top.app.market.viewmodel.DownloadingAppsViewModel
@@ -148,6 +149,7 @@ private fun DownloadingAppRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .downloadProgressBackground(state)
             .clickable(onClick = onOpenDetail)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
