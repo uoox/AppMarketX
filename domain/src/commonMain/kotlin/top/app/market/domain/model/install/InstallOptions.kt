@@ -9,4 +9,5 @@ data class InstallOptions(
     val dontKillApp: Boolean = false,
     val installAllUsers: Boolean = false,
     val smartAbiOverride: Boolean = true,
+    val block64To32Downgrade: Boolean = true,
 )

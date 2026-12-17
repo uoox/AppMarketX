@@ -514,6 +514,10 @@ private fun UpdateItemRow(
                             color = COUITheme.colorScheme.labelSecondaryVariant,
                         )
                         DownloadProgressInlineLabel(downloadState)
+                        AppAbiBadge(
+                            installedAbiBits = app.installedAbiBits,
+                            packageAbiBits = app.packageAbiBits,
+                        )
                         if (pinnedSource != null) {
                             ScreenStatusBadge(
                                 text = stringResource(Res.string.pin_update_source_tag, appSourceLabel(pinnedSource)),

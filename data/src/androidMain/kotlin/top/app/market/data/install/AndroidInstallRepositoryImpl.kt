@@ -2,7 +2,6 @@ package top.app.market.data.install
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -82,6 +81,13 @@ internal class AndroidInstallRepositoryImpl(
                     discovery.listCandidates().any { it.packageName == packageName }
                 }.getOrDefault(false)
                 if (isAvailable) {
+                    if (options.block64To32Downgrade && request.artifacts.all { it.source is InstallSource.Local }) {
+                        ensureNot64To32Downgrade(
+                            options = options,
+                            packageName = request.packageName,
+                            abiInspection = AbiInspector.inspectRequest(request, emptyList()),
+                        )
+                    }
                     thirdPartyInstaller.install(request, packageName).collect { send(it) }
                     return@channelFlow
                 }
@@ -103,17 +109,13 @@ internal class AndroidInstallRepositoryImpl(
             }
 
             val abiInspection = AbiInspector.inspectRequest(request, staged)
-            if (options.smartAbiOverride) {
-                val supported64 = Build.SUPPORTED_64_BIT_ABIS.toSet()
-                val installedAbi = resolveInstalledPrimaryAbi(request.packageName)
-                if (AbiInspector.is32BitDowngrade(supported64, installedAbi, abiInspection.abis)) {
-                    stagingDownloader.clear(request.id)
-                    throw InstallPipelineException(
-                        InstallFailureCode.INTEGRITY,
-                        "已拦截 32 位架构降级：当前已安装 64 位版本（$installedAbi），新包仅含 ${abiInspection.summary} 原生库",
-                    )
-                }
-            }
+            ensureNot64To32Downgrade(
+                options = options,
+                packageName = request.packageName,
+                abiInspection = abiInspection,
+                clearStagingOnBlock = true,
+                requestId = request.id,
+            )
 
             sessionWriteSlots.acquire()
             var sessionSlotHeld = true
@@ -263,23 +265,35 @@ internal class AndroidInstallRepositoryImpl(
             }
     }
 
+    private suspend fun ensureNot64To32Downgrade(
+        options: InstallOptions,
+        packageName: String,
+        abiInspection: AbiInspection,
+        clearStagingOnBlock: Boolean = false,
+        requestId: String = "",
+    ) {
+        if (!options.block64To32Downgrade) return
+        val supported64 = Build.SUPPORTED_64_BIT_ABIS.toSet()
+        val installedAbi = resolveInstalledPrimaryAbi(packageName)
+        if (AbiInspector.is32BitDowngrade(supported64, installedAbi, abiInspection.abis)) {
+            if (clearStagingOnBlock && requestId.isNotEmpty()) {
+                stagingDownloader.clear(requestId)
+            }
+            throw InstallPipelineException(
+                InstallFailureCode.INTEGRITY,
+                "已开启「不将 64 位的应用更新到 32 位」：当前已安装 64 位版本，新包仅含 ${abiInspection.summary} 原生库",
+            )
+        }
+    }
+
     private fun resolveInstalledPrimaryAbi(packageName: String): String? {
+        val primary64 = Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: return null
         val appInfo = runCatching {
             context.packageManager.getApplicationInfo(packageName, 0)
         }.getOrNull() ?: return null
-        val reflected = runCatching {
-            ApplicationInfo::class.java.getDeclaredField("primaryCpuAbi")
-                .apply { isAccessible = true }
-                .get(appInfo) as? String
-        }.getOrNull()?.takeIf(String::isNotBlank)
-        if (reflected != null) return reflected
-        return when (appInfo.nativeLibraryDir?.let(::File)?.name) {
-            "arm64" -> Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "arm64-v8a"
-            "arm" -> "armeabi-v7a"
-            "x86_64" -> "x86_64"
-            "x86" -> "x86"
-            else -> null
-        }
+        val (abi, bits) = AbiInspector.resolveInstalledAbi(appInfo)
+        if (abi.isNotEmpty()) return abi
+        return if (bits == 64) primary64 else null
     }
 
     private fun progressMarker(completed: Long, total: Long): Long =

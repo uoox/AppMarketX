@@ -524,4 +524,13 @@
     <string name="pin_update_source_tag">固定：%1$s</string>
     <string name="pin_update_source_saved">已将 %1$s 固定为 %2$s</string>
     <string name="pin_update_source_cleared">已恢复 %1$s 跟随默认更新源</string>
+    <string name="installer_block_64_to_32_downgrade">不将 64 位的应用更新到 32 位</string>
+    <string name="installer_block_64_to_32_downgrade_summary">已安装 64 位应用时，自动跳过或拦截仅含 32 位库的更新包</string>
+    <string name="abi_tag_32">32位</string>
+    <string name="abi_tag_64">64位</string>
+    <string name="abi_tag_64_to_32">64位 → 32位</string>
+    <string name="abi_tag_32_to_64">32位 → 64位</string>
+    <string name="app_abi">应用位数</string>
+    <string name="blocked_64_to_32_downgrade_toast">已开启「不将 64 位的应用更新到 32 位」，已拦截 %1$s 的 32 位更新</string>
+    <string name="skipped_64_to_32_downgrade_count">已跳过 %1$d 个 64 位降级为 32 位的更新</string>
 </resources>

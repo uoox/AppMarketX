@@ -375,6 +375,7 @@ internal class ExternalPackageHandlerImpl(
         val obbSize = bundle.obbs.sumOf { it.file.length().coerceAtLeast(0L) }
         val totalSize = allFiles.sumOf { it.length().coerceAtLeast(0L) } + obbSize
         val abiInspection = AbiInspector.inspect(allFiles)
+        val installedAbiBits = installedInfo?.let { AbiInspector.resolveInstalledAbi(it.applicationInfo).second } ?: 0
         val appInfo = bundle.archiveInfo.applicationInfo
         val iconPath = saveArchiveIcon(appInfo, workRoot, index)
 
@@ -397,6 +398,8 @@ internal class ExternalPackageHandlerImpl(
             iconPath = iconPath,
             obbCount = bundle.obbs.size,
             obbSizeBytes = obbSize,
+            installedAbiBits = installedAbiBits,
+            packageAbiBits = abiInspection.abiBits,
         )
     }
 

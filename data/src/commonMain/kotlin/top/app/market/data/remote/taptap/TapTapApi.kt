@@ -2,6 +2,7 @@
 
 import top.app.market.data.remote.randomHex
 import top.app.market.data.remote.urlEncodeParameters
+import top.app.market.data.remote.xiaomi.platform.DeviceDefaultsDataSource
 import top.app.market.domain.exception.MarketException
 import top.app.market.domain.model.download.DownloadPatch
 import io.ktor.client.HttpClient
@@ -111,6 +112,7 @@ internal class TapTapApi(
     private val client: HttpClient,
     private val json: Json,
     private val config: TapTapApiConfig = TapTapApiConfig(),
+    private val deviceDefaults: DeviceDefaultsDataSource? = null,
 ) {
     private val uid = randomUuid()
     private val launchSessionId = randomUuid()
@@ -261,7 +263,7 @@ internal class TapTapApi(
                 "end_point" to "d1",
                 "auto_download" to "0",
                 "sandbox" to "1",
-                "abi" to "arm64-v8a",
+                "abi" to resolveTapTapAbi(deviceDefaults?.current()?.cpuArchitecture),
                 "id" to apkId.toString(),
                 "screen_densities" to "xxhdpi",
             ).apply {
@@ -452,4 +454,14 @@ internal fun parseTapTapPatch(patch: JsonObject?, apkHash: String, fullSize: Lon
     if (!url.startsWith("https://") || size <= 0L || fullSize <= size ||
         !hash.matches(Regex("[a-f0-9]{32}"))) return null
     return DownloadPatch(url = url, size = size, hash = hash, version = 7, oldApkHash = apkHash.lowercase())
+}
+
+internal fun resolveTapTapAbi(cpuArchitecture: String?): String {
+    val abis = cpuArchitecture.orEmpty()
+        .split(',')
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+    if (abis.isEmpty()) return "arm64-v8a"
+    return abis.firstOrNull { it.startsWith("arm") }
+        ?: if (abis.any { "64" in it }) "arm64-v8a" else "armeabi-v7a"
 }

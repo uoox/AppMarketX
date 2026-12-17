@@ -703,6 +703,7 @@ private fun InstalledAppRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                AppAbiBadge(installedAbiBits = pkg.abiBits)
                 if (pinnedSource != null) {
                     ScreenStatusBadge(
                         text = stringResource(Res.string.pin_update_source_tag, appSourceLabel(pinnedSource)),

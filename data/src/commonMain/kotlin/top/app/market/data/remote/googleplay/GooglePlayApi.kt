@@ -16,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import top.app.market.data.platform.gunzip
+import top.app.market.data.remote.xiaomi.platform.DeviceDefaultsDataSource
 import top.app.market.domain.exception.MarketException
 import top.app.market.domain.model.download.DownloadMeta
 import top.app.market.domain.model.download.DownloadPart
@@ -73,6 +74,7 @@ internal class GooglePlayApi(
     private val client: HttpClient,
     private val sessions: GooglePlaySessionProvider,
     private val config: GooglePlayConfig,
+    private val deviceDefaults: DeviceDefaultsDataSource? = null,
 ) {
     suspend fun search(keyword: String, page: Int): SearchPage {
         val query = keyword.trim()
@@ -254,7 +256,7 @@ internal class GooglePlayApi(
     private fun userAgent(): String =
         "Android-Finsky/${GooglePlayDevice.VendingVersionString} " +
             "(api=3,versionCode=${GooglePlayDevice.VendingVersionCode},sdk=${GooglePlayDevice.Sdk}," +
-            "isWideScreen=0,supportedAbis=${GooglePlayDevice.Abi})"
+            "isWideScreen=0,supportedAbis=${GooglePlayDevice.supportedAbis(deviceDefaults?.current()?.cpuArchitecture)})"
 
     /** 递归遍历结构未知的响应，收集所有应用文档（按包名去重，保持出现顺序）。 */
     private fun collectDocs(node: PbMessage, out: MutableMap<String, GooglePlayDoc>) {

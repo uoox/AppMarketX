@@ -89,7 +89,10 @@ class InstalledAppsViewModel(
             } else {
                 visibleByType.filter { pkg ->
                     pkg.displayName.contains(trimmed, ignoreCase = true) ||
-                        pkg.packageName.contains(trimmed, ignoreCase = true)
+                        pkg.packageName.contains(trimmed, ignoreCase = true) ||
+                        pkg.primaryCpuAbi.contains(trimmed, ignoreCase = true) ||
+                        (pkg.abiBits == 32 && (trimmed.equals("32", ignoreCase = true) || trimmed.contains("32位") || trimmed.contains("32-bit", ignoreCase = true))) ||
+                        (pkg.abiBits == 64 && (trimmed.equals("64", ignoreCase = true) || trimmed.contains("64位") || trimmed.contains("64-bit", ignoreCase = true)))
                 }
             }
             val existingNames = raw.all.mapTo(HashSet(raw.all.size)) { it.packageName }

@@ -28,6 +28,8 @@ data class MarketAppInfo(
     val source: AppSource = AppSource.XIAOMI,
     val category: String = "",
     val downloadCount: Long = 0L,
+    val installedAbiBits: Int = 0,
+    val packageAbiBits: Int = 0,
 )
 
 fun MarketAppInfo.hasInstalledSplits(): Boolean =
@@ -38,3 +40,15 @@ fun MarketAppInfo.isReservation(): Boolean = subscribeState > 0 && versionCode <
 
 /** 服务端禁止下载的应用(problemLevel 非 0 / downloadDisable 等),UI 应禁用下载点击。 */
 fun MarketAppInfo.isDownloadBlocked(): Boolean = downloadBlockReason.isNotBlank()
+
+fun MarketAppInfo.is64To32Downgrade(): Boolean =
+    installedAbiBits == 64 && packageAbiBits == 32
+
+fun MarketAppInfo.is32To64Upgrade(): Boolean =
+    installedAbiBits == 32 && packageAbiBits == 64
+
+fun MarketAppInfo.effectiveAbiBits(): Int = when {
+    packageAbiBits == 32 || packageAbiBits == 64 -> packageAbiBits
+    installedAbiBits == 32 || installedAbiBits == 64 -> installedAbiBits
+    else -> 0
+}

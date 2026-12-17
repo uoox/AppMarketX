@@ -32,6 +32,7 @@ internal object InstallerPreferenceKeys {
     val DontKillApp = BooleanPreferenceKey(Namespace, "dont_kill_app", default = false)
     val InstallAllUsers = BooleanPreferenceKey(Namespace, "install_all_users", default = false)
     val SmartAbiOverride = BooleanPreferenceKey(Namespace, "smart_abi_override", default = true)
+    val Block64To32Downgrade = BooleanPreferenceKey(Namespace, "block_64_to_32_downgrade", default = true)
     val DexoptModeKey = StringPreferenceKey(Namespace, "dexopt_mode")
     val MaxConcurrentDownloads = StringPreferenceKey(Namespace, "max_concurrent_downloads")
     val MaxConcurrentInstalls = StringPreferenceKey(Namespace, "max_concurrent_installs")

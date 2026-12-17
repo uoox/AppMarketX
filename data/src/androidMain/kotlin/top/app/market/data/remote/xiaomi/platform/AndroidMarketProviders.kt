@@ -8,6 +8,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import top.app.market.data.install.AbiInspector
 import top.app.market.data.platform.debugLog
 import top.app.market.domain.exception.InstalledPackagesUnavailableException
 import top.app.market.domain.model.installed.InstalledPackage
@@ -157,6 +158,7 @@ class AndroidInstalledPackagesRepositoryImpl(
         val flags = applicationInfo?.flags ?: 0
         val systemUpdateCandidate = isSystemUpdateCandidate(this, flags)
         val certificateBytes = signingCertificateBytes()
+        val (primaryCpuAbi, abiBits) = AbiInspector.resolveInstalledAbi(applicationInfo)
         return InstalledPackage(
             packageName = packageName,
             versionCode = longVersionCode,
@@ -172,6 +174,8 @@ class AndroidInstalledPackagesRepositoryImpl(
             displayName = runCatching { applicationInfo?.loadLabel(pm)?.toString().orEmpty() }.getOrDefault(""),
             signerSha256 = certificateBytes.firstOrNull()?.let(::certificateSha256).orEmpty(),
             signerSha256List = certificateBytes.map(::certificateSha256).distinct(),
+            primaryCpuAbi = primaryCpuAbi,
+            abiBits = abiBits,
         )
     }
 

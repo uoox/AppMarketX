@@ -507,4 +507,45 @@ class OppoProtoTest {
         assertTrue(fullOnlyRequest.all(5).isEmpty())
     }
 
+    @Test
+    fun parsesUpgradeCpuBitWithoutConflictingWithDetailUrlField113() {
+        val upgrade32 = encodeOppoMessage(
+            encodeOppoStringField(127, "com.heytap.cdo.global.update.domain.UpgradeDtoV2"),
+            encodeOppoLongField(1, 2327L),
+            encodeOppoLongField(2, 26255242L),
+            encodeOppoStringField(3, "支付宝"),
+            encodeOppoStringField(7, "com.eg.android.AlipayGphone"),
+            encodeOppoStringField(8, "12.12.66.8000"),
+            encodeOppoLongField(9, 212610L),
+            encodeOppoLongField(113, 32L),
+        )
+        val upgrade64 = encodeOppoMessage(
+            encodeOppoStringField(127, "com.heytap.cdo.global.update.domain.UpgradeDtoV2"),
+            encodeOppoLongField(1, 2327L),
+            encodeOppoLongField(2, 26255243L),
+            encodeOppoStringField(3, "支付宝"),
+            encodeOppoStringField(7, "com.eg.android.AlipayGphone"),
+            encodeOppoStringField(8, "12.12.66.8000"),
+            encodeOppoLongField(9, 212610L),
+            encodeOppoLongField(113, 64L),
+        )
+        val detailWithAgeUrl = encodeOppoMessage(
+            encodeOppoStringField(127, "com.heytap.cdo.detail.domain.dto.detail.BaseDetailDto"),
+            encodeOppoLongField(1, 2327L),
+            encodeOppoLongField(2, 26255244L),
+            encodeOppoStringField(3, "支付宝"),
+            encodeOppoStringField(7, "com.eg.android.AlipayGphone"),
+            encodeOppoStringField(8, "12.12.66.8000"),
+            encodeOppoLongField(9, 212610L),
+            encodeOppoStringField(113, "https://gamefile.heytap.com/ageguide/index.html"),
+        )
+
+        val parsed32 = parseOppoResources(encodeOppoBytesField(1, upgrade32)).single()
+        val parsed64 = parseOppoResources(encodeOppoBytesField(1, upgrade64)).single()
+        val parsedDetail = parseOppoResources(encodeOppoBytesField(1, detailWithAgeUrl)).single()
+
+        assertEquals(32, parsed32.cpuBit)
+        assertEquals(64, parsed64.cpuBit)
+        assertEquals(0, parsedDetail.cpuBit)
+    }
 }

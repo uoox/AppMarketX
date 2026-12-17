@@ -366,7 +366,7 @@ internal class ProfileRepositoryImpl(
         co = "CN",
         la = defaults.language.ifBlank { "zh" },
         lo = "CN",
-        cpuArchitecture = "arm64-v8a",
+        cpuArchitecture = presetArmCpuArchitecture(defaults),
         device = "popsicle",
         model = "2509FPN0BC",
         os = "OS3.0.315.0.WPBCNXM",
@@ -395,7 +395,7 @@ internal class ProfileRepositoryImpl(
         co = "CN",
         la = defaults.language.ifBlank { "zh" },
         lo = "CN",
-        cpuArchitecture = "arm64-v8a",
+        cpuArchitecture = presetArmCpuArchitecture(defaults),
         device = "RMX5062",
         model = "RMX5062",
         // OPPO's OCS header carries this firmware component, while User-Agent uses V16.1.0.
@@ -425,7 +425,7 @@ internal class ProfileRepositoryImpl(
         co = "CN",
         la = defaults.language.ifBlank { "zh" },
         lo = "CN",
-        cpuArchitecture = "arm64-v8a",
+        cpuArchitecture = presetArmCpuArchitecture(defaults),
         device = "e3q",
         model = "SM-S9280",
         os = "16",
@@ -454,7 +454,7 @@ internal class ProfileRepositoryImpl(
         co = "CN",
         la = "zh",
         lo = "CN",
-        cpuArchitecture = "arm64-v8a",
+        cpuArchitecture = presetArmCpuArchitecture(defaults),
         device = "PTP-AN00",
         model = "HONOR Magic7",
         os = "16",
@@ -488,7 +488,7 @@ internal class ProfileRepositoryImpl(
         apkVerName = "16.1.7.301",
         language = "zh_CN",
         dpi = "560",
-        cpu = "arm64-v8a",
+        cpu = presetArmCpuArchitecture(defaults).substringBefore(','),
         supportGms = "0",
         terminalType = "1",
         // Official retail devices expose ro.logsystem.usertype=1. 0 matches no package strategy.
@@ -666,15 +666,25 @@ internal class ProfileRepositoryImpl(
     }
 }
 
+internal fun presetArmCpuArchitecture(defaults: DeviceDefaults): String {
+    val abis = defaults.cpuArchitecture.split(',')
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+    if (abis.isEmpty()) return "arm64-v8a"
+    val armAbis = abis.filter { it.startsWith("arm") }
+    if (armAbis.isNotEmpty()) return armAbis.joinToString(",")
+    return if (abis.any { "64" in it }) "arm64-v8a" else "armeabi-v7a,armeabi"
+}
+
 /** Stable anonymous Huawei profile used by the preset source. */
 internal fun huaweiPresetProfile(
-    @Suppress("UNUSED_PARAMETER") defaults: DeviceDefaults,
+    defaults: DeviceDefaults,
     instanceId: String,
 ): MarketProfile = MarketProfile(
     co = "CN",
     la = "zh",
     lo = "CN",
-    cpuArchitecture = "arm64-v8a",
+    cpuArchitecture = presetArmCpuArchitecture(defaults),
     device = "NOH-AN00",
     model = "NOH-AN00",
     os = "12",
@@ -700,13 +710,13 @@ internal fun huaweiPresetProfile(
 
 /** Default vivo phone profile; non-vivo protocol fields stay empty. */
 internal fun vivoPresetProfile(
-    @Suppress("UNUSED_PARAMETER") defaults: DeviceDefaults,
+    defaults: DeviceDefaults,
     instanceId: String,
 ): MarketProfile = MarketProfile(
     co = "CN",
     la = "zh",
     lo = "CN",
-    cpuArchitecture = "arm64-v8a",
+    cpuArchitecture = presetArmCpuArchitecture(defaults),
     device = "PD2408",
     model = "V2408A",
     os = "compiler260710223223",

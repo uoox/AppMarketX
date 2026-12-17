@@ -94,7 +94,7 @@ class OppoSignerTest {
             profile("3f70e9e4-a1df-4b75-9914-8e6d59856069").copy(cpuArchitecture = "arm64-v8a"),
         ).values
         assertEquals("arm64-v8a", single64["cpu-arch"])
-        assertEquals("arm64-v8a,armeabi-v7a,armeabi", single64["cpu-abilist"])
+        assertEquals("arm64-v8a", single64["cpu-abilist"])
 
         val multi64 = OppoSigner.headers(
             "GET",

@@ -516,7 +516,17 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                 onToggle = { deleteSource = !deleteSource },
             )
 
-            if (privileged) {
+            val hasDowngrade64To32 = batch.apps.any { it.is64To32Downgrade }
+            if (hasDowngrade64To32) {
+                OptionToggleRow(
+                    label = "不将 64 位的应用更新到 32 位",
+                    checked = options.block64To32Downgrade,
+                    accent = Color(0xFFD93025),
+                    onToggle = { options = options.copy(block64To32Downgrade = !options.block64To32Downgrade) },
+                )
+            }
+
+            if (privileged || !hasDowngrade64To32) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = if (showAdvanced) "收起高级安装选项" else "展开高级安装选项",
@@ -532,29 +542,36 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            OptionToggleRow("跳过系统与 Play Protect 校验", options.disableVerification) {
-                                options = options.copy(disableVerification = !options.disableVerification)
+                            if (privileged) {
+                                OptionToggleRow("跳过系统与 Play Protect 校验", options.disableVerification) {
+                                    options = options.copy(disableVerification = !options.disableVerification)
+                                }
+                                OptionToggleRow("允许降级安装", options.allowDowngrade) {
+                                    options = options.copy(allowDowngrade = !options.allowDowngrade)
+                                }
+                                OptionToggleRow("智能 64 位优先 / ABI 兼容", options.smartAbiOverride) {
+                                    options = options.copy(smartAbiOverride = !options.smartAbiOverride)
+                                }
+                                OptionToggleRow("绕过低目标 SDK 拦截", options.bypassLowTargetSdk) {
+                                    options = options.copy(bypassLowTargetSdk = !options.bypassLowTargetSdk)
+                                }
+                                OptionToggleRow("允许测试包 (testOnly)", options.allowTestOnly) {
+                                    options = options.copy(allowTestOnly = !options.allowTestOnly)
+                                }
+                                OptionToggleRow("自动授予全部运行时权限", options.grantAllPermissions) {
+                                    options = options.copy(grantAllPermissions = !options.grantAllPermissions)
+                                }
+                                OptionToggleRow("安装时不强停应用", options.dontKillApp) {
+                                    options = options.copy(dontKillApp = !options.dontKillApp)
+                                }
+                                OptionToggleRow("为所有用户安装", options.installAllUsers) {
+                                    options = options.copy(installAllUsers = !options.installAllUsers)
+                                }
                             }
-                            OptionToggleRow("允许降级安装", options.allowDowngrade) {
-                                options = options.copy(allowDowngrade = !options.allowDowngrade)
-                            }
-                            OptionToggleRow("智能 64 位优先 / ABI 兼容", options.smartAbiOverride) {
-                                options = options.copy(smartAbiOverride = !options.smartAbiOverride)
-                            }
-                            OptionToggleRow("绕过低目标 SDK 拦截", options.bypassLowTargetSdk) {
-                                options = options.copy(bypassLowTargetSdk = !options.bypassLowTargetSdk)
-                            }
-                            OptionToggleRow("允许测试包 (testOnly)", options.allowTestOnly) {
-                                options = options.copy(allowTestOnly = !options.allowTestOnly)
-                            }
-                            OptionToggleRow("自动授予全部运行时权限", options.grantAllPermissions) {
-                                options = options.copy(grantAllPermissions = !options.grantAllPermissions)
-                            }
-                            OptionToggleRow("安装时不强停应用", options.dontKillApp) {
-                                options = options.copy(dontKillApp = !options.dontKillApp)
-                            }
-                            OptionToggleRow("为所有用户安装", options.installAllUsers) {
-                                options = options.copy(installAllUsers = !options.installAllUsers)
+                            if (!hasDowngrade64To32) {
+                                OptionToggleRow("不将 64 位的应用更新到 32 位", options.block64To32Downgrade) {
+                                    options = options.copy(block64To32Downgrade = !options.block64To32Downgrade)
+                                }
                             }
                         }
                     }
@@ -633,6 +650,11 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                     false -> StatusBadge("签名不一致", Color(0xFFD93025))
                     null -> if (app.isInstalled) StatusBadge("签名未知", COUITheme.colorScheme.labelSecondary)
                 }
+                when {
+                    app.is64To32Downgrade -> StatusBadge("64位 → 32位", Color(0xFFD93025))
+                    app.packageAbiBits == 32 -> StatusBadge("32位", Color(0xFFE37400))
+                    app.packageAbiBits == 64 -> StatusBadge("64位", COUITheme.colorScheme.labelSecondary)
+                }
             }
 
             HorizontalDivider()
@@ -678,7 +700,7 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
     ) {
         val primary = COUITheme.colorScheme.primary
         val borderColor = when {
-            app.hasSignatureMismatch -> Color(0xFFD93025).copy(alpha = 0.45f)
+            app.hasSignatureMismatch || app.is64To32Downgrade -> Color(0xFFD93025).copy(alpha = 0.45f)
             checked -> primary.copy(alpha = 0.5f)
             else -> COUITheme.colorScheme.outline.copy(alpha = 0.35f)
         }
@@ -707,13 +729,16 @@ class ExternalInstallActivity : ComponentActivity(), KoinComponent {
                     append(if (app.isInstalled) "${app.installedVersionName.orEmpty()} → ${app.versionName}" else app.versionName)
                     append(" · ")
                     append(formatSize(app.totalSizeBytes))
+                    if (app.is64To32Downgrade) append(" · 64位 → 32位")
+                    else if (app.packageAbiBits == 32) append(" · 32位")
+                    else if (app.packageAbiBits == 64) append(" · 64位")
                     if (app.hasSignatureMismatch) append(" · 签名不一致")
                     else if (app.isDowngrade) append(" · 降级")
                 }
                 Text(
                     text = subtitle,
                     style = COUITheme.textStyles.bodyS,
-                    color = if (app.hasSignatureMismatch) Color(0xFFD93025) else COUITheme.colorScheme.labelSecondaryVariant,
+                    color = if (app.hasSignatureMismatch || app.is64To32Downgrade) Color(0xFFD93025) else COUITheme.colorScheme.labelSecondaryVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -17,6 +17,7 @@ import top.app.market.domain.model.update.ManualUpdateRequest
 import top.app.market.domain.model.update.ManualUpdateResult
 import top.app.market.domain.repository.HonorRepository
 import top.app.market.domain.repository.HuaweiRepository
+import top.app.market.domain.repository.InstalledPackagesRepository
 import top.app.market.domain.repository.MarketRepository
 import top.app.market.domain.repository.MarketSourceRepository
 import top.app.market.domain.repository.OppoRepository
@@ -27,6 +28,7 @@ import top.app.market.domain.repository.VivoRepository
 import top.app.market.domain.repository.WandoujiaRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 /** Central source router. Capabilities are declared on [AppSource.capabilities]. */
 internal class MarketSourceRepositoryImpl(
@@ -44,6 +46,7 @@ internal class MarketSourceRepositoryImpl(
     private val googlePlay: top.app.market.domain.repository.GooglePlayRepository,
     private val tencent: top.app.market.domain.repository.TencentRepository,
     private val coolApk: top.app.market.domain.repository.CoolApkRepository,
+    private val installedPackages: InstalledPackagesRepository,
 ) : MarketSourceRepository {
     override suspend fun search(source: AppSource, keyword: String, page: Int): SearchPage = when (source) {
         AppSource.XIAOMI -> market.search(keyword, page)
@@ -90,29 +93,32 @@ internal class MarketSourceRepositoryImpl(
         appId: Long,
         packageName: String,
         externalQuery: String?,
-    ): AppDetail = when (source) {
-        AppSource.XIAOMI -> market.appDetail(appId, packageName, externalQuery)
-        AppSource.VIVO -> vivo.appDetail(
-            resolveStoreAppId(source, packageName, appId) { vivo.search(it, 0) },
-            packageName,
-        )
+    ): AppDetail {
+        val detail = when (source) {
+            AppSource.XIAOMI -> market.appDetail(appId, packageName, externalQuery)
+            AppSource.VIVO -> vivo.appDetail(
+                resolveStoreAppId(source, packageName, appId) { vivo.search(it, 0) },
+                packageName,
+            )
 
-        AppSource.WANDOUJIA -> wandoujia.appDetail(
-            resolveStoreAppId(source, packageName, appId) { wandoujia.search(it, 0) },
-        )
+            AppSource.WANDOUJIA -> wandoujia.appDetail(
+                resolveStoreAppId(source, packageName, appId) { wandoujia.search(it, 0) },
+            )
 
-        AppSource.OPPO -> oppo.appDetail(appId, packageName, externalQuery)
-        AppSource.SAMSUNG -> samsung.appDetail(appId, packageName, externalQuery)
-        AppSource.HONOR -> honor.appDetail(appId, packageName)
-        AppSource.HUAWEI -> huawei.appDetail(appId, packageName)
-        AppSource.TAPTAP -> tapTap.appDetail(appId, packageName)
-        AppSource.BOX7723 -> box7723.appDetail(
-            resolveStoreAppId(source, packageName, appId) { box7723.search(it, 0) },
-        )
-        AppSource.FDROID -> fdroid.appDetail(packageName)
-        AppSource.GOOGLE_PLAY -> googlePlay.appDetail(packageName)
-        AppSource.TENCENT -> tencent.appDetail(packageName)
-        AppSource.COOLAPK -> coolApk.appDetail(appId, packageName)
+            AppSource.OPPO -> oppo.appDetail(appId, packageName, externalQuery)
+            AppSource.SAMSUNG -> samsung.appDetail(appId, packageName, externalQuery)
+            AppSource.HONOR -> honor.appDetail(appId, packageName)
+            AppSource.HUAWEI -> huawei.appDetail(appId, packageName)
+            AppSource.TAPTAP -> tapTap.appDetail(appId, packageName)
+            AppSource.BOX7723 -> box7723.appDetail(
+                resolveStoreAppId(source, packageName, appId) { box7723.search(it, 0) },
+            )
+            AppSource.FDROID -> fdroid.appDetail(packageName)
+            AppSource.GOOGLE_PLAY -> googlePlay.appDetail(packageName)
+            AppSource.TENCENT -> tencent.appDetail(packageName)
+            AppSource.COOLAPK -> coolApk.appDetail(appId, packageName)
+        }
+        return detail.copy(app = enrichAppWithInstalledAbi(detail.app))
     }
 
     override suspend fun appComments(source: AppSource, app: MarketAppInfo): AppComments {
@@ -161,25 +167,28 @@ internal class MarketSourceRepositoryImpl(
     }
 
     override suspend fun loadReconciledCachedUpdates(): List<MarketAppInfo> =
-        market.loadReconciledCachedUpdates()
+        enrichAppsWithInstalledAbi(market.loadReconciledCachedUpdates())
 
-    override fun checkUpdatesFlow(source: AppSource): Flow<List<MarketAppInfo>> = when (source) {
-        AppSource.XIAOMI -> market.checkUpdatesFlow()
-        AppSource.VIVO -> flow { emit(vivo.checkUpdates()) }
-        AppSource.WANDOUJIA -> flow { emit(wandoujia.checkUpdates()) }
-        AppSource.OPPO -> flow { emit(oppo.checkUpdates()) }
-        AppSource.SAMSUNG -> flow { emit(samsung.checkUpdates()) }
-        AppSource.HONOR -> flow { emit(honor.checkUpdates()) }
-        AppSource.HUAWEI -> flow { emit(huawei.checkUpdates()) }
-        AppSource.TAPTAP -> flow { emit(tapTap.checkUpdates()) }
-        AppSource.FDROID -> flow { emit(fdroid.checkUpdates()) }
-        AppSource.GOOGLE_PLAY -> flow { emit(googlePlay.checkUpdates()) }
-        AppSource.TENCENT -> flow { emit(tencent.checkUpdates()) }
-        AppSource.BOX7723, AppSource.COOLAPK -> flow { emit(emptyList()) }
+    override fun checkUpdatesFlow(source: AppSource): Flow<List<MarketAppInfo>> {
+        val updatesFlow = when (source) {
+            AppSource.XIAOMI -> market.checkUpdatesFlow()
+            AppSource.VIVO -> flow { emit(vivo.checkUpdates()) }
+            AppSource.WANDOUJIA -> flow { emit(wandoujia.checkUpdates()) }
+            AppSource.OPPO -> flow { emit(oppo.checkUpdates()) }
+            AppSource.SAMSUNG -> flow { emit(samsung.checkUpdates()) }
+            AppSource.HONOR -> flow { emit(honor.checkUpdates()) }
+            AppSource.HUAWEI -> flow { emit(huawei.checkUpdates()) }
+            AppSource.TAPTAP -> flow { emit(tapTap.checkUpdates()) }
+            AppSource.FDROID -> flow { emit(fdroid.checkUpdates()) }
+            AppSource.GOOGLE_PLAY -> flow { emit(googlePlay.checkUpdates()) }
+            AppSource.TENCENT -> flow { emit(tencent.checkUpdates()) }
+            AppSource.BOX7723, AppSource.COOLAPK -> flow { emit(emptyList()) }
+        }
+        return updatesFlow.map { enrichAppsWithInstalledAbi(it) }
     }
 
-    override suspend fun checkManualUpdate(source: AppSource, request: ManualUpdateRequest): ManualUpdateResult =
-        when (source) {
+    override suspend fun checkManualUpdate(source: AppSource, request: ManualUpdateRequest): ManualUpdateResult {
+        val result = when (source) {
             AppSource.XIAOMI -> market.checkManualUpdate(request)
             AppSource.VIVO -> vivo.checkManualUpdate(request)
             // 豌豆荚 / 7723 / F-Droid / 酷安无原生手动更新协议，回退小米商店解析
@@ -190,6 +199,8 @@ internal class MarketSourceRepositoryImpl(
             AppSource.HUAWEI -> huawei.checkManualUpdate(request)
             AppSource.TAPTAP -> tapTap.checkManualUpdate(request)
         }
+        return result.copy(app = result.app?.let { enrichAppWithInstalledAbi(it) })
+    }
 
     override suspend fun goldMiFeed(source: AppSource, page: Int, pageSize: Int): TodayFeedPage =
         when (source) {
@@ -224,7 +235,30 @@ internal class MarketSourceRepositoryImpl(
             installedOldApkHash = installedOldApkHash,
             installedBaseApkPath = installedBaseApkPath,
             installedSplits = installedSplits,
+            installedAbiBits = installedAbiBits,
+            packageAbiBits = packageAbiBits,
         )
+    }
+
+    private suspend fun enrichAppsWithInstalledAbi(apps: List<MarketAppInfo>): List<MarketAppInfo> {
+        if (apps.none { it.installedAbiBits == 0 }) return apps
+        val abiBitsByPackage = runCatching { installedPackages.installed() }
+            .getOrDefault(emptyList())
+            .associate { it.packageName to it.abiBits }
+        if (abiBitsByPackage.isEmpty()) return apps
+        return apps.map { app ->
+            if (app.installedAbiBits != 0) app
+            else abiBitsByPackage[app.packageName]?.takeIf { it != 0 }?.let { app.copy(installedAbiBits = it) } ?: app
+        }
+    }
+
+    private suspend fun enrichAppWithInstalledAbi(app: MarketAppInfo): MarketAppInfo {
+        if (app.installedAbiBits != 0) return app
+        val abiBits = runCatching { installedPackages.installedPackage(app.packageName)?.abiBits }
+            .getOrNull()
+            ?.takeIf { it != 0 }
+            ?: return app
+        return app.copy(installedAbiBits = abiBits)
     }
 }
 

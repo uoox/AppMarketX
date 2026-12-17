@@ -472,6 +472,8 @@ internal class OppoApi(
         source = AppSource.OPPO,
         category = resource.category,
         downloadCount = resource.resolvedDownloadCount(),
+        installedAbiBits = installed?.abiBits ?: 0,
+        packageAbiBits = resource.cpuBit,
     )
 
     private fun OppoResource.toScreenshots(): List<AppScreenshot> {

@@ -2,8 +2,13 @@
 
 import top.app.market.domain.model.market.AppSource
 import top.app.market.domain.model.market.MarketAppInfo
+import top.app.market.domain.model.market.effectiveAbiBits
+import top.app.market.domain.model.market.is32To64Upgrade
+import top.app.market.domain.model.market.is64To32Downgrade
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class UpdatesViewModelDeltaSizeTest {
     @Test
@@ -94,6 +99,26 @@ class UpdatesViewModelDeltaSizeTest {
         )
 
         assertEquals(listOf("com.a" to AppSource.OPPO, "com.b" to AppSource.XIAOMI), merged.map { it.packageName to it.source })
+    }
+
+    @Test
+    fun abiBitHelpersIdentifyDowngradesUpgradesAndEffectiveBits() {
+        val downgrade = app(deltaSize = 0L).copy(installedAbiBits = 64, packageAbiBits = 32)
+        val upgrade = app(deltaSize = 0L).copy(installedAbiBits = 32, packageAbiBits = 64)
+        val legacy32 = app(deltaSize = 0L).copy(installedAbiBits = 32, packageAbiBits = 0)
+        val unknown = app(deltaSize = 0L).copy(installedAbiBits = 0, packageAbiBits = 0)
+
+        assertTrue(downgrade.is64To32Downgrade())
+        assertFalse(downgrade.is32To64Upgrade())
+        assertEquals(32, downgrade.effectiveAbiBits())
+
+        assertFalse(upgrade.is64To32Downgrade())
+        assertTrue(upgrade.is32To64Upgrade())
+        assertEquals(64, upgrade.effectiveAbiBits())
+
+        assertFalse(legacy32.is64To32Downgrade())
+        assertEquals(32, legacy32.effectiveAbiBits())
+        assertEquals(0, unknown.effectiveAbiBits())
     }
 
     private fun app(

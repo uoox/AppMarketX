@@ -24,4 +24,6 @@ data class InstalledPackage(
     val signerSha256: String = "",
     /** SHA-256 signing-certificate history, including the current signer. */
     val signerSha256List: List<String> = emptyList(),
+    val primaryCpuAbi: String = "",
+    val abiBits: Int = 0,
 )

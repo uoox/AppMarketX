@@ -103,6 +103,7 @@ internal data class OppoResource(
     val hdScreenshots: List<String>,
     val patches: List<OppoPatch>,
     val isAd: Boolean,
+    val cpuBit: Int = 0,
 )
 
 /** UpgradeDtoV2 field 109 / AppPatchDto. */
@@ -230,6 +231,7 @@ internal fun parseOppoResources(bytes: ByteArray): List<OppoResource> {
                         message.hasOppoAdMetadata() ||
                         message.long(23) > 0L ||
                         url.contains("ref=com.ad.", ignoreCase = true),
+                cpuBit = message.first(113)?.varint?.toInt()?.takeIf { it == 32 || it == 64 } ?: 0,
             )
             // Keep an advertised and an organic copy separate. The repository filters ads first,
             // then deduplicates, so removing a promoted placement does not also erase its organic row.
@@ -412,6 +414,7 @@ private fun OppoResource.toTodayApp(): MarketAppInfo = MarketAppInfo(
     source = AppSource.OPPO,
     category = category,
     downloadCount = resolvedDownloadCount(),
+    packageAbiBits = cpuBit,
 )
 
 /** Keeps OPPO's server order within each relevance bucket, but never buries an exact app match. */

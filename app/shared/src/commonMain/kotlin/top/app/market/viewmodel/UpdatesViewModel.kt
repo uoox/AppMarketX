@@ -7,6 +7,7 @@ import top.app.market.domain.exception.InstalledPackagesUnavailableException
 import top.app.market.domain.model.download.DownloadState
 import top.app.market.domain.model.market.AppSource
 import top.app.market.domain.model.market.MarketAppInfo
+import top.app.market.domain.model.market.is64To32Downgrade
 import top.app.market.domain.model.preference.HomePage
 import top.app.market.domain.model.installer.InstallerMode
 import top.app.market.domain.model.update.IgnoredUpdate
@@ -17,6 +18,8 @@ import top.app.market.domain.repository.PackageRepository
 import top.app.market.domain.repository.UpdatePreferencesRepository
 import top.app.market.platform.UiPlatform
 import top.app.market.resources.Res
+import top.app.market.resources.blocked_64_to_32_downgrade_toast
+import top.app.market.resources.skipped_64_to_32_downgrade_count
 import top.app.market.resources.update_system_app_standard_hint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -260,23 +263,39 @@ class UpdatesViewModel(
     }
 
     fun download(app: MarketAppInfo) {
-        hintStandardSystemUpdate(listOf(app))
-        startDownload(app)
+        viewModelScope.launch {
+            if (app.is64To32Downgrade() && installerPrefs.installOptions().block64To32Downgrade) {
+                val name = app.displayName.ifBlank { app.packageName }
+                uiPlatform.showToast(getString(Res.string.blocked_64_to_32_downgrade_toast, name))
+                return@launch
+            }
+            hintStandardSystemUpdate(listOf(app))
+            startDownload(app)
+        }
     }
 
     fun downloadAll(apps: List<MarketAppInfo>) {
-        // 批量更新只提示一次，避免每个系统应用各弹一条
-        hintStandardSystemUpdate(apps)
-        apps.forEach(::startDownload)
+        viewModelScope.launch {
+            val blockDowngrade = installerPrefs.installOptions().block64To32Downgrade
+            val (blocked, allowed) = if (blockDowngrade) {
+                apps.partition { it.is64To32Downgrade() }
+            } else {
+                emptyList<MarketAppInfo>() to apps
+            }
+            if (blocked.isNotEmpty()) {
+                uiPlatform.showToast(getString(Res.string.skipped_64_to_32_downgrade_count, blocked.size))
+            }
+            if (allowed.isEmpty()) return@launch
+            hintStandardSystemUpdate(allowed)
+            allowed.forEach(::startDownload)
+        }
     }
 
     /** 标准安装下系统应用的签名常与系统自带版本不一致，会被系统拒绝；提前提示改用 Root / Shizuku。 */
-    private fun hintStandardSystemUpdate(apps: List<MarketAppInfo>) {
+    private suspend fun hintStandardSystemUpdate(apps: List<MarketAppInfo>) {
         if (apps.none { it.isSystemApp }) return
-        viewModelScope.launch {
-            if (installerPrefs.mode() == InstallerMode.STANDARD) {
-                uiPlatform.showToast(getString(Res.string.update_system_app_standard_hint))
-            }
+        if (installerPrefs.mode() == InstallerMode.STANDARD) {
+            uiPlatform.showToast(getString(Res.string.update_system_app_standard_hint))
         }
     }
 

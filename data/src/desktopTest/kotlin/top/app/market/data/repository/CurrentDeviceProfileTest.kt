@@ -124,7 +124,26 @@ class CurrentDeviceProfileTest {
         assertFalse(canUseCurrentDevice(AppSource.SAMSUNG, samsung.copy(isSamsungComplete = false)))
     }
 
+    @Test
+    fun presetProfilesFollowHostArchitectureForLegacy32And64BitDevices() {
+        val legacyArm32 = defaults(cpuArchitecture = "armeabi-v7a,armeabi")
+        val legacyX86 = defaults(cpuArchitecture = "x86")
+        val mixedArm64 = defaults(cpuArchitecture = "arm64-v8a,armeabi-v7a,armeabi")
+        val pureArm64 = defaults(cpuArchitecture = "arm64-v8a")
+
+        assertEquals("armeabi-v7a,armeabi", presetArmCpuArchitecture(legacyArm32))
+        assertEquals("armeabi-v7a,armeabi", presetArmCpuArchitecture(legacyX86))
+        assertEquals("arm64-v8a,armeabi-v7a,armeabi", presetArmCpuArchitecture(mixedArm64))
+        assertEquals("arm64-v8a", presetArmCpuArchitecture(pureArm64))
+
+        assertEquals("armeabi-v7a,armeabi", vivoPresetProfile(legacyArm32, "instance-id").cpuArchitecture)
+        assertEquals("armeabi-v7a,armeabi", huaweiPresetProfile(legacyArm32, "instance-id").cpuArchitecture)
+        assertEquals("arm64-v8a,armeabi-v7a,armeabi", vivoPresetProfile(mixedArm64, "instance-id").cpuArchitecture)
+        assertEquals("arm64-v8a", huaweiPresetProfile(pureArm64, "instance-id").cpuArchitecture)
+    }
+
     private fun defaults(
+        cpuArchitecture: String = "arm64-v8a",
         isOppoFamily: Boolean = false,
         isOppoComplete: Boolean = false,
         isVivoFamily: Boolean = false,
@@ -135,7 +154,7 @@ class CurrentDeviceProfileTest {
         isHonorComplete: Boolean = false,
         honorAndroidId: String = "",
     ) = DeviceDefaults(
-        cpuArchitecture = "arm64-v8a",
+        cpuArchitecture = cpuArchitecture,
         device = "device",
         model = "model",
         androidVersion = "16",

@@ -165,14 +165,8 @@ internal object OppoSigner {
         val abis = cpuArchitecture.split(',')
             .map(String::trim)
             .filter(String::isNotEmpty)
-            .ifEmpty { listOf("arm64-v8a", "armeabi-v7a", "armeabi") }
-        val primary = abis.first()
-        val abiList = if (primary == "arm64-v8a" && abis.size == 1) {
-            "arm64-v8a,armeabi-v7a,armeabi"
-        } else {
-            abis.joinToString(",")
-        }
-        return primary to abiList
+            .ifEmpty { listOf("arm64-v8a") }
+        return abis.first() to abis.joinToString(",")
     }
 
     /** java.net.URLEncoder.encode(value, "UTF-8") as used by OcsTool. */

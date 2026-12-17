@@ -61,4 +61,20 @@ internal object GooglePlayDevice {
         "TimeZone" to "America/New_York",
         "Roaming" to "mobile-notroaming",
     )
+
+    fun supportedAbis(cpuArchitecture: String?): String =
+        cpuArchitecture.orEmpty()
+            .split(',')
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .joinToString(",")
+            .ifBlank { Abi }
+
+    fun propertiesFor(cpuArchitecture: String?): Map<String, String> {
+        val abis = supportedAbis(cpuArchitecture)
+        return properties + mapOf(
+            "Build.SUPPORTED_ABIS" to abis,
+            "Platforms" to abis,
+        )
+    }
 }

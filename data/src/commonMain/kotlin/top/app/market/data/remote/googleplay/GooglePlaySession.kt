@@ -17,6 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import top.app.market.data.remote.xiaomi.platform.DeviceDefaultsDataSource
 import top.app.market.domain.exception.MarketException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -38,6 +39,7 @@ internal class GooglePlaySession(
 internal class GooglePlaySessionProvider(
     private val client: HttpClient,
     private val config: GooglePlayConfig,
+    private val deviceDefaults: DeviceDefaultsDataSource? = null,
 ) {
     private val mutex = Mutex()
     private var cached: GooglePlaySession? = null
@@ -54,7 +56,8 @@ internal class GooglePlaySessionProvider(
 
     private suspend fun fetch(): GooglePlaySession {
         val body = buildJsonObject {
-            GooglePlayDevice.properties.forEach { (key, value) -> put(key, value) }
+            GooglePlayDevice.propertiesFor(deviceDefaults?.current()?.cpuArchitecture)
+                .forEach { (key, value) -> put(key, value) }
         }.toString()
         val response = client.post(config.dispenserUrl) {
             header(HttpHeaders.UserAgent, DispenserUserAgent)

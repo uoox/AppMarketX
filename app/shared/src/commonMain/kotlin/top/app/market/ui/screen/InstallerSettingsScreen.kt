@@ -69,6 +69,8 @@ import top.app.market.resources.installer_auto_delete_source
 import top.app.market.resources.installer_auto_delete_source_summary
 import top.app.market.resources.installer_auto_launch_confirm
 import top.app.market.resources.installer_auto_launch_confirm_summary
+import top.app.market.resources.installer_block_64_to_32_downgrade
+import top.app.market.resources.installer_block_64_to_32_downgrade_summary
 import top.app.market.resources.installer_category_concurrency
 import top.app.market.resources.installer_category_external
 import top.app.market.resources.installer_category_flags
@@ -525,6 +527,16 @@ fun InstallerSettingsScreen(
                                         },
                                     )
                                 }
+                                item(key = "flag-block-64-to-32") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_block_64_to_32_downgrade),
+                                        summary = stringResource(Res.string.installer_block_64_to_32_downgrade_summary),
+                                        checked = opts.block64To32Downgrade,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(block64To32Downgrade = checked) }
+                                        },
+                                    )
+                                }
                                 item(key = "flag-bypass-low-sdk") {
                                     SwitchPreference(
                                         title = stringResource(Res.string.installer_flag_bypass_low_sdk),
@@ -676,6 +688,18 @@ fun InstallerSettingsScreen(
                                             onCheckedChange = viewModel::setUserActionNotRequiredEnabled,
                                         )
                                     }
+                                }
+                            }
+                            if (state.installationSupported && state.mode != InstallerMode.ROOT && state.mode != InstallerMode.SHIZUKU) {
+                                item(key = "flag-block-64-to-32") {
+                                    SwitchPreference(
+                                        title = stringResource(Res.string.installer_block_64_to_32_downgrade),
+                                        summary = stringResource(Res.string.installer_block_64_to_32_downgrade_summary),
+                                        checked = state.installOptions.block64To32Downgrade,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateInstallOptions { it.copy(block64To32Downgrade = checked) }
+                                        },
+                                    )
                                 }
                             }
                         }

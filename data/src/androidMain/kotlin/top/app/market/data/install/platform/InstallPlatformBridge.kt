@@ -62,18 +62,21 @@ data class InspectedExternalApp(
     val iconPath: String?,
     val obbCount: Int = 0,
     val obbSizeBytes: Long = 0L,
+    val installedAbiBits: Int = 0,
+    val packageAbiBits: Int = 0,
 ) {
     val isInstalled: Boolean get() = installedVersionCode != null
     val isDowngrade: Boolean get() = installedVersionCode != null && versionCode > 0L && versionCode < installedVersionCode
     val isReinstall: Boolean get() = installedVersionCode != null && versionCode > 0L && versionCode == installedVersionCode
     val hasSignatureMismatch: Boolean get() = signatureMatches == false
+    val is64To32Downgrade: Boolean get() = installedAbiBits == 64 && packageAbiBits == 32
 }
 
 data class InspectedExternalBatch(
     val batchId: String,
     val apps: List<InspectedExternalApp>,
 ) {
-    val hasRisk: Boolean get() = apps.any { it.hasSignatureMismatch || it.isDowngrade }
+    val hasRisk: Boolean get() = apps.any { it.hasSignatureMismatch || it.isDowngrade || it.is64To32Downgrade }
 }
 
 interface ExternalPackageHandler {

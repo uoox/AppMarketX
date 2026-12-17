@@ -1,5 +1,6 @@
 package top.app.market.data.install
 
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import top.app.market.domain.model.install.InstallRequest
@@ -11,6 +12,7 @@ internal data class AbiInspection(
     val summary: String,
     val abis: Set<String>,
     val overrideAbi: String?,
+    val abiBits: Int = 0,
 )
 
 internal object AbiInspector {
@@ -64,7 +66,13 @@ internal object AbiInspector {
             }
         }
         if (libsByAbi.isEmpty()) {
-            return AbiInspection(summary = "Pure DEX (64-bit)", abis = emptySet(), overrideAbi = null)
+            val deviceBits = if (Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) 64 else 32
+            return AbiInspection(
+                summary = "Pure DEX (${deviceBits}-bit)",
+                abis = emptySet(),
+                overrideAbi = null,
+                abiBits = deviceBits,
+            )
         }
 
         val orderedAbis = libsByAbi.keys.toSet()
@@ -72,7 +80,9 @@ internal object AbiInspector {
             .joinToString(" / ")
 
         val supported = Build.SUPPORTED_ABIS.toSet()
+        val supported64 = Build.SUPPORTED_64_BIT_ABIS.toSet()
         val primary64 = Build.SUPPORTED_64_BIT_ABIS.firstOrNull()
+        val abiBits = if (supported64.isNotEmpty() && libsByAbi.keys.any { it in supported64 }) 64 else 32
         val overrideAbi = when {
             primary64 != null && primary64 in libsByAbi -> {
                 val libs64 = libsByAbi[primary64].orEmpty()
@@ -89,8 +99,38 @@ internal object AbiInspector {
             "armeabi" in libsByAbi -> "armeabi"
             else -> libsByAbi.keys.firstOrNull()
         }
-        return AbiInspection(summary = summary, abis = orderedAbis, overrideAbi = overrideAbi)
+        return AbiInspection(summary = summary, abis = orderedAbis, overrideAbi = overrideAbi, abiBits = abiBits)
     }
+
+    fun resolveInstalledAbi(appInfo: ApplicationInfo?): Pair<String, Int> {
+        val deviceBits = if (Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()) 64 else 32
+        if (appInfo == null) return "" to deviceBits
+        val field = primaryCpuAbiField
+        if (field != null) {
+            val abi = runCatching { field.get(appInfo) as? String }
+                .getOrNull()
+                ?.trim()
+                .orEmpty()
+            return if (abi.isNotEmpty()) {
+                abi to (if ("64" in abi) 64 else 32)
+            } else {
+                "" to deviceBits
+            }
+        }
+        return when (appInfo.nativeLibraryDir?.let(::File)?.name) {
+            "arm64" -> (Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "arm64-v8a") to 64
+            "x86_64" -> "x86_64" to 64
+            "arm" -> "armeabi-v7a" to 32
+            "x86" -> "x86" to 32
+            else -> "" to deviceBits
+        }
+    }
+
+    private val primaryCpuAbiField = runCatching {
+        ApplicationInfo::class.java.getDeclaredField("primaryCpuAbi").apply {
+            isAccessible = true
+        }
+    }.getOrNull()
 
     private val ABI_SORT_ORDER = listOf("arm64-v8a", "armeabi-v7a", "armeabi", "x86_64", "x86")
 }

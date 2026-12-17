@@ -208,7 +208,7 @@ internal class VivoUpdateApi(
                         "dbversion" to "0",
                         "downgrade" to "0",
                         "n" to "0",
-                        "suggest64Bit" to "1",
+                        "suggest64Bit" to if (profile.cpuArchitecture.contains("64")) "1" else "0",
                         "gpInstalled" to "false",
                         "gpLogin" to "false",
                         "secondInstallList" to "",

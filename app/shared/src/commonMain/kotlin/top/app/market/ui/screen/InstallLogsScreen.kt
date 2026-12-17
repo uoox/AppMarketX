@@ -58,6 +58,10 @@ import org.jetbrains.compose.resources.stringResource
 import top.app.market.domain.model.installer.InstallLogAction
 import top.app.market.domain.model.installer.InstallLogEntry
 import top.app.market.resources.Res
+import top.app.market.resources.abi_tag_32
+import top.app.market.resources.abi_tag_32_to_64
+import top.app.market.resources.abi_tag_64
+import top.app.market.resources.abi_tag_64_to_32
 import top.app.market.resources.cancel
 import top.app.market.resources.confirm
 import top.app.market.resources.install_logs
@@ -398,6 +402,37 @@ internal fun ScreenStatusBadge(
             style = COUITheme.textStyles.bodyS.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
             color = color,
             maxLines = 1,
+        )
+    }
+}
+
+@Composable
+internal fun AppAbiBadge(
+    installedAbiBits: Int,
+    packageAbiBits: Int = 0,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = COUITheme.colorScheme.isDark
+    when {
+        installedAbiBits == 64 && packageAbiBits == 32 -> ScreenStatusBadge(
+            text = stringResource(Res.string.abi_tag_64_to_32),
+            color = semanticRed(isDark),
+            modifier = modifier,
+        )
+        installedAbiBits == 32 && packageAbiBits == 64 -> ScreenStatusBadge(
+            text = stringResource(Res.string.abi_tag_32_to_64),
+            color = semanticGreen(isDark),
+            modifier = modifier,
+        )
+        packageAbiBits == 32 || (packageAbiBits == 0 && installedAbiBits == 32) -> ScreenStatusBadge(
+            text = stringResource(Res.string.abi_tag_32),
+            color = semanticAmber(isDark),
+            modifier = modifier,
+        )
+        packageAbiBits == 64 || (packageAbiBits == 0 && installedAbiBits == 64) -> ScreenStatusBadge(
+            text = stringResource(Res.string.abi_tag_64),
+            color = COUITheme.colorScheme.labelSecondaryVariant,
+            modifier = modifier,
         )
     }
 }

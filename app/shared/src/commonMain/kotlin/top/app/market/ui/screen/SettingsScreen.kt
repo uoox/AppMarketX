@@ -80,6 +80,8 @@ import top.app.market.resources.installer_fallback_third_party
 import top.app.market.resources.installer_section
 import top.app.market.resources.installer_auto_launch_confirm
 import top.app.market.resources.installer_auto_launch_confirm_summary
+import top.app.market.resources.installer_block_64_to_32_downgrade
+import top.app.market.resources.installer_block_64_to_32_downgrade_summary
 import top.app.market.resources.installer_mode_default
 import top.app.market.resources.installer_mode_root
 import top.app.market.resources.installer_mode_shizuku
@@ -461,6 +463,20 @@ fun SettingsTab(
                                                 checked = updatesState.showSystemUpdates,
                                                 onCheckedChange = updatesViewModel::setShowSystemUpdates,
                                             )
+                                        }
+                                        if (installerState.installationSupported) {
+                                            item(key = "block-64-to-32-downgrade") {
+                                                SwitchPreference(
+                                                    title = stringResource(Res.string.installer_block_64_to_32_downgrade),
+                                                    summary = stringResource(Res.string.installer_block_64_to_32_downgrade_summary),
+                                                    checked = installerState.installOptions.block64To32Downgrade,
+                                                    onCheckedChange = { checked ->
+                                                        installerSettingsViewModel.updateInstallOptions {
+                                                            it.copy(block64To32Downgrade = checked)
+                                                        }
+                                                    },
+                                                )
+                                            }
                                         }
                                         if (deltaSupported) {
                                             item(key = "delta-update") {
@@ -1073,6 +1089,20 @@ private fun settingsSearchEntries(
                     scope = coroutineScope,
                 ) { updatesViewModel.setShowSystemUpdates(it) }
             )
+            if (installerState.installationSupported) {
+                add(
+                    switchEntry(
+                        title = stringResource(Res.string.installer_block_64_to_32_downgrade),
+                        summary = stringResource(Res.string.installer_block_64_to_32_downgrade_summary),
+                        checked = installerState.installOptions.block64To32Downgrade,
+                        scope = coroutineScope,
+                    ) { checked ->
+                        installerSettingsViewModel.updateInstallOptions {
+                            it.copy(block64To32Downgrade = checked)
+                        }
+                    }
+                )
+            }
             if (installerState.deltaUpdateSupported && selectedUpdateSource.capabilities.supportsDeltaUpdates) {
                 add(
                     switchEntry(

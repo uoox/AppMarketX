@@ -102,13 +102,21 @@ import top.app.market.domain.model.market.AppVideo
 import top.app.market.domain.model.market.MarketLink
 import top.app.market.domain.model.market.MarketAppInfo
 import top.app.market.domain.model.market.ScreenshotOrientation
+import top.app.market.domain.model.market.effectiveAbiBits
+import top.app.market.domain.model.market.is32To64Upgrade
+import top.app.market.domain.model.market.is64To32Downgrade
 import top.app.market.domain.model.market.isDownloadBlocked
 import top.app.market.domain.model.market.isReservation
 import top.app.market.platform.ImageSaveResult
 import top.app.market.platform.ShareResult
 import top.app.market.platform.UiPlatform
 import top.app.market.resources.Res
+import top.app.market.resources.abi_tag_32
+import top.app.market.resources.abi_tag_32_to_64
+import top.app.market.resources.abi_tag_64
+import top.app.market.resources.abi_tag_64_to_32
 import top.app.market.resources.age_rating
+import top.app.market.resources.app_abi
 import top.app.market.resources.app_detail
 import top.app.market.resources.app_info
 import top.app.market.resources.app_size
@@ -620,6 +628,21 @@ private fun AppDetailContent(
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             InfoLine(packageNameLabel, current.app.packageName)
                             InfoLine(versionLabel, current.app.versionName)
+                            val abiBits = current.app.effectiveAbiBits()
+                            if (abiBits == 32 || abiBits == 64) {
+                                val isDark = COUITheme.colorScheme.isDark
+                                val (abiValue, abiColor) = when {
+                                    current.app.is64To32Downgrade() ->
+                                        stringResource(Res.string.abi_tag_64_to_32) to semanticRed(isDark)
+                                    current.app.is32To64Upgrade() ->
+                                        stringResource(Res.string.abi_tag_32_to_64) to semanticGreen(isDark)
+                                    abiBits == 32 ->
+                                        stringResource(Res.string.abi_tag_32) to semanticAmber(isDark)
+                                    else ->
+                                        stringResource(Res.string.abi_tag_64) to COUITheme.colorScheme.labelPrimary
+                                }
+                                InfoLine(stringResource(Res.string.app_abi), abiValue, abiColor)
+                            }
                             if (current.updateTime > 0L) {
                                 val date = localDateOf(current.updateTime)
                                 InfoLine(

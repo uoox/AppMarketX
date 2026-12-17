@@ -161,6 +161,7 @@ internal class InstallerPreferencesRepositoryImpl(
         dontKillApp = preferences.read(InstallerPreferenceKeys.DontKillApp),
         installAllUsers = preferences.read(InstallerPreferenceKeys.InstallAllUsers),
         smartAbiOverride = preferences.read(InstallerPreferenceKeys.SmartAbiOverride),
+        block64To32Downgrade = preferences.read(InstallerPreferenceKeys.Block64To32Downgrade),
     )
 
     override suspend fun setInstallOptions(options: InstallOptions) {
@@ -176,6 +177,7 @@ internal class InstallerPreferencesRepositoryImpl(
                     InstallerPreferenceKeys.DontKillApp to options.dontKillApp,
                     InstallerPreferenceKeys.InstallAllUsers to options.installAllUsers,
                     InstallerPreferenceKeys.SmartAbiOverride to options.smartAbiOverride,
+                    InstallerPreferenceKeys.Block64To32Downgrade to options.block64To32Downgrade,
                 )
             ),
         )
